@@ -75,6 +75,11 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
     private let secureLink: ObstacleBridgeSecureLinkPSKClient?
     private let overlayAdapter: ObstacleBridgeOverlayLayerTransportAdapter?
     private let secureLinkServer: ObstacleBridgeSecureLinkPSKServer?
+    // OBSTACLEBRIDGE-CONCURRENCY: serial; test=ObstacleBridgeLinuxRuntimeConfigurationTests
+    /// Stream listeners complete their server-side SecureLink handshake before
+    /// handing the session to this owner. They still need the same outer
+    /// delivery fence as configured client sessions.
+    private let deliveryFence: ObstacleBridgeDeliveryFenceRuntime?
     private let requestLock = NSLock()
     /// SecureLink and the overlay adapter maintain directional protocol state.
     /// A readiness callback receives on its own queue while service owners may
@@ -114,6 +119,7 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
         self.secureLink = secureLink
         self.overlayAdapter = nil
         self.secureLinkServer = secureLinkServer
+        self.deliveryFence = secureLinkServer != nil && transport != .myudp ? .init() : nil
         self.snapshot = .init(transport: transport.rawValue, state: "connected", attempts: 1, failureReason: nil)
         lowerSession.onLivenessSample = { [weak self] delayMilliseconds in
             self?.onTransportLivenessSample?(delayMilliseconds)
@@ -126,6 +132,7 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
         self.secureLink = secureLink
         self.overlayAdapter = nil
         self.secureLinkServer = secureLinkServer
+        self.deliveryFence = secureLinkServer != nil && transport != .myudp ? .init() : nil
         self.snapshot = .init(transport: transport.rawValue, state: "connected", attempts: 1, failureReason: nil)
         lowerSession.onLivenessSample = { [weak self] delayMilliseconds in
             self?.onTransportLivenessSample?(delayMilliseconds)
@@ -138,6 +145,7 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
         self.secureLink = nil
         self.overlayAdapter = overlayAdapter
         self.secureLinkServer = nil
+        self.deliveryFence = nil
         self.snapshot = .init(transport: transport.rawValue, state: "connected", attempts: 1, failureReason: nil)
         lowerSession.onLivenessSample = { [weak self] delayMilliseconds in
             self?.onTransportLivenessSample?(delayMilliseconds)
@@ -153,6 +161,7 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
         self.secureLink = nil
         self.overlayAdapter = overlayAdapter
         self.secureLinkServer = nil
+        self.deliveryFence = nil
         self.snapshot = .init(transport: transport.rawValue, state: "connected", attempts: 1, failureReason: nil)
         lowerSession.onLivenessSample = { [weak self] delayMilliseconds in
             self?.onTransportLivenessSample?(delayMilliseconds)
@@ -180,7 +189,15 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
                 return reply
             }
             if let secureLink { let reply = try secureLink.unprotect(lowerSession.exchange(secureLink.protect(payload))); recordTransportLiveness(since: startedAt); return reply }
-            if let secureLinkServer { let reply = try secureLinkServer.unprotect(lowerSession.exchange(secureLinkServer.protect(payload))); recordTransportLiveness(since: startedAt); return reply }
+            if let secureLinkServer {
+                let fenced = deliveryFence?.enqueue(payload) ?? payload
+                let reply = try secureLinkServer.unprotect(lowerSession.exchange(secureLinkServer.protect(fenced)))
+                guard let delivered = try handleLegacyServerPayload(reply, server: secureLinkServer) else {
+                    throw ObstacleBridgeLinuxOverlayTransportError.unexpectedEOF
+                }
+                recordTransportLiveness(since: startedAt)
+                return delivered
+            }
             let reply = try lowerSession.exchange(payload)
             recordTransportLiveness(since: startedAt)
             return reply
@@ -238,7 +255,10 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
                 }
             }
             else if let secureLink { try lowerSession.send(secureLink.protect(payload)) }
-            else if let secureLinkServer { try lowerSession.send(secureLinkServer.protect(payload)) }
+            else if let secureLinkServer {
+                let fenced = deliveryFence?.enqueue(payload) ?? payload
+                try lowerSession.send(secureLinkServer.protect(fenced))
+            }
             else { try lowerSession.send(payload) }
         } catch {
             debug("secure_link.outbound_failed", ["reason": error.localizedDescription])
@@ -277,7 +297,15 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
                 return payload
             }
             if let secureLink { return try secureLink.unprotect(wire) }
-            if let secureLinkServer { return try secureLinkServer.unprotect(wire) }
+            if let secureLinkServer {
+                var candidate = wire
+                while true {
+                    if let payload = try handleLegacyServerPayload(try secureLinkServer.unprotect(candidate), server: secureLinkServer) {
+                        return payload
+                    }
+                    candidate = try lowerSession.receive()
+                }
+            }
             return wire
         } catch {
             debug("secure_link.inbound_failed", ["reason": error.localizedDescription])
@@ -358,7 +386,7 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
         } else if let secureLink {
             payload = try secureLink.unprotect(wire)
         } else if let secureLinkServer {
-            payload = try secureLinkServer.unprotect(wire)
+            payload = try handleLegacyServerPayload(try secureLinkServer.unprotect(wire), server: secureLinkServer)
         } else {
             payload = wire
         }
@@ -433,7 +461,10 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
     func completeClientHandshake(sessionID: UInt64, clientNonce: Data) throws {
         guard let overlayAdapter else { return }
         // OBSTACLEBRIDGE-CONCURRENCY: serial; test=ObstacleBridgeLinuxRuntimeConfigurationTests
-        let delivered = try exchangeAdapterFrames(try overlayAdapter.handleTransportConnected(sessionID: sessionID, clientNonce: clientNonce).emittedFrames)
+        let delivered = try exchangeAdapterFrames(
+            try overlayAdapter.handleTransportConnected(sessionID: sessionID, clientNonce: clientNonce).emittedFrames,
+            bootstrapAuthenticatedControlsAreOneWay: snapshot.transport != ObstacleBridgeLinuxTransport.myudp.rawValue
+        )
         if !delivered.isEmpty {
             requestLock.lock()
             for payload in delivered { _ = handshakeDeliveredPayloads.append(payload) }
@@ -454,7 +485,8 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
 
     private func exchangeAdapterFrames(
         _ initialFrames: [Data],
-        requireDeliveredPayload: Bool = false
+        requireDeliveredPayload: Bool = false,
+        bootstrapAuthenticatedControlsAreOneWay: Bool = false
     ) throws -> [Data] {
         guard let overlayAdapter else { return [] }
         // OBSTACLEBRIDGE-CONCURRENCY: serial; test=ObstacleBridgeLinuxRuntimeConfigurationTests
@@ -493,11 +525,17 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
             let inbound = handleSecureLinkBoundaryFrame(wire, adapter: overlayAdapter)
             let deliveredBefore = delivered.count
             delivered.append(contentsOf: inbound.deliveredPayloads)
-            if delivered.count > deliveredBefore {
+            if delivered.count > deliveredBefore
+                    || (bootstrapAuthenticatedControlsAreOneWay
+                        && overlayAdapter.secureLinkProtocolState()?.authenticated == true) {
                 // The PONG generated for a delivered peer record is an
                 // acknowledgement, not a request/reply turn.  Sending it
                 // one-way prevents a peer that correctly emits no response
-                // from stalling the synchronous compatibility path.
+                // from stalling the synchronous compatibility path.  The
+                // same applies once bootstrap has authenticated: the peer can
+                // independently send a delivery-fence PING before this side
+                // owns asynchronous receive, and its PONG must not be turned
+                // into a second synchronous exchange.
                 for reply in inbound.emittedFrames {
                     try sendSecureLinkBoundaryFrame(reply)
                 }
@@ -519,6 +557,19 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
     ) -> ObstacleBridgeOverlayLayerTransportAdapter.InboundSnapshot {
         lowerSession.recordSecureLinkBoundaryFrame(direction: "to_securelink")
         return adapter.handleInboundFrame(wire)
+    }
+
+    private func handleLegacyServerPayload(
+        _ plaintext: Data,
+        server: ObstacleBridgeSecureLinkPSKServer
+    ) throws -> Data? {
+        guard let deliveryFence, let inbound = deliveryFence.handleInbound(plaintext) else {
+            return plaintext
+        }
+        for reply in inbound.emittedRecords {
+            try sendSecureLinkBoundaryFrame(server.protect(reply))
+        }
+        return inbound.deliveredPayloads.first
     }
 
     private func recordTransportLiveness(since startedAt: TimeInterval) {

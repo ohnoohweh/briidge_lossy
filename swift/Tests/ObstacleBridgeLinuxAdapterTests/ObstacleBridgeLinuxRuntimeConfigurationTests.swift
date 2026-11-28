@@ -249,6 +249,67 @@ struct ObstacleBridgeLinuxRuntimeConfigurationTests {
         #expect(session.observedPublicPort == 44321)
     }
 
+    @Test func streamHandshakeSendsAuthenticatedFenceProbeWithoutAwaitingItsPong() throws {
+        let psk = Data("stream-bootstrap-psk".utf8)
+        let server = try ObstacleBridgeSecureLinkPSKServer(psk: psk)
+        var sent: [Data] = []
+        var exchanges = 0
+        let lower = ObstacleBridgeLinuxOverlayTransportSession(
+            exchange: { wire in
+                exchanges += 1
+                if server.state.sessionID == 0 {
+                    return try server.handleClientHello(wire, serverNonce: Data(repeating: 7, count: 32))
+                }
+                return try server.handleClientProof(wire)
+            },
+            send: { sent.append($0) },
+            close: {}
+        )
+        let adapter = ObstacleBridgeOverlayLayerTransportAdapter(
+            clientPSK: String(decoding: psk, as: UTF8.self),
+            deliveryFenceEnabled: true
+        )
+        let session = ObstacleBridgeLinuxConfiguredSession(
+            lowerSession: lower, overlayAdapter: adapter, transport: .tcp
+        )
+
+        try session.completeClientHandshake(sessionID: 77, clientNonce: Data(repeating: 9, count: 32))
+
+        #expect(adapter.secureLinkProtocolState()?.authenticated == true)
+        #expect(exchanges == 2)
+        let fenceProbe = try server.unprotect(try #require(sent.first))
+        #expect((try ObstacleBridgeDeliveryFenceCodec.decode(fenceProbe)).kind == .ping)
+    }
+
+    @Test func streamListenerAcknowledgesFencedControlsBeforeDeliveringPayload() throws {
+        let psk = Data("stream-listener-fence-psk".utf8)
+        let client = try ObstacleBridgeSecureLinkPSKClient(psk: psk)
+        let server = try ObstacleBridgeSecureLinkPSKServer(psk: psk)
+        let proof = try client.handleServerHello(server.handleClientHello(
+            try client.begin(sessionID: 11, clientNonce: Data(repeating: 3, count: 32)),
+            serverNonce: Data(repeating: 4, count: 32)
+        ))
+        try client.handleServerAcknowledgement(server.handleClientProof(proof))
+        var incoming = [
+            client.protect(ObstacleBridgeDeliveryFenceCodec.encodePing(txNS: 19, echoNS: 0, deliveredSequence: 0)),
+            client.protect(ObstacleBridgeDeliveryFenceCodec.encodeData(sequence: 1, payload: Data("channel-mux".utf8))),
+        ]
+        var sent: [Data] = []
+        let lower = ObstacleBridgeLinuxOverlayTransportSession(
+            exchange: { _ in throw ObstacleBridgeLinuxOverlayTransportError.unexpectedEOF },
+            send: { sent.append($0) },
+            receive: { incoming.removeFirst() },
+            close: {}
+        )
+        let session = ObstacleBridgeLinuxConfiguredSession(
+            lowerSession: lower, secureLink: nil, secureLinkServer: server, transport: .tcp
+        )
+
+        #expect(try session.receiveInbound() == Data("channel-mux".utf8))
+        #expect((try ObstacleBridgeDeliveryFenceCodec.decode(try client.unprotect(sent[0]))).kind == .pong)
+        #expect((try ObstacleBridgeDeliveryFenceCodec.decode(try client.unprotect(sent[1]))).kind == .pong)
+    }
+
     @Test func clientHandshakeDefersCleartextCatalogUntilFencePong() throws {
         let catalog = Data("early-remote-services-catalog".utf8)
         var lowerReceiveCalls = 0
