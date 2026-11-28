@@ -478,7 +478,8 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
         var delivered: [Data] = []
         while !pending.isEmpty || (requireDeliveredPayload && delivered.isEmpty) {
             let wire: Data
-            if let outbound = pending.popFirst() {
+            if !pending.isEmpty {
+                let outbound = pending.removeFirst()
                 lowerSession.recordSecureLinkBoundaryFrame(direction: "from_securelink")
                 wire = try lowerSession.exchange(outbound)
             } else {
