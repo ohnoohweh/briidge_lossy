@@ -170,6 +170,7 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
             if ownerActive { return try sendThroughReceiveOwner(payload) }
             let startedAt = ProcessInfo.processInfo.systemUptime
             if let overlayAdapter {
+                // OBSTACLEBRIDGE-CONCURRENCY: serial; test=ObstacleBridgeLinuxLiveRuntimeTests
                 let delivered = try exchangeAdapterFrames(
                     try overlayAdapter.handleOutboundPayload(payload).emittedFrames,
                     requireDeliveredPayload: true
