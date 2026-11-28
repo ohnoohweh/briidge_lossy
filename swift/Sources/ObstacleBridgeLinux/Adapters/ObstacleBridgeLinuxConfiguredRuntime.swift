@@ -257,6 +257,8 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
             else if let secureLink { try lowerSession.send(secureLink.protect(payload)) }
             else if let secureLinkServer {
                 let fenced = deliveryFence?.enqueue(payload) ?? payload
+                // OBSTACLEBRIDGE-CONCURRENCY: serial; test=ObstacleBridgeLinuxRuntimeConfigurationTests
+                // OBSTACLEBRIDGE-NETWORK-SEND-BOUNDS: inflight=1; queue=delivery-fence-bounded-owner; test=ObstacleBridgeLinuxRuntimeConfigurationTests
                 try lowerSession.send(secureLinkServer.protect(fenced))
             }
             else { try lowerSession.send(payload) }
