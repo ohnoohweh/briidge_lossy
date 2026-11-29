@@ -9061,7 +9061,13 @@ def test_overlay_e2e_python_runtime_linux_swift_service_round_trip(tmp_path: Pat
                 pass
             time.sleep(0.1)
         else:
-            raise AssertionError(f'Linux Swift client did not authenticate against Python runtime: {last_status}')
+            server_tail = server_proc.log_path.read_text(errors='replace')[-6000:] if server_proc.log_path.exists() else ''
+            swift_tail = swift_proc.log_path.read_text(errors='replace')[-6000:] if swift_proc.log_path.exists() else ''
+            raise AssertionError(
+                f'Linux Swift client did not authenticate against Python runtime: {last_status}\n'
+                f'--- Python runtime tail ---\n{server_tail}\n'
+                f'--- Swift client tail ---\n{swift_tail}'
+            )
         socket_type = socket.SOCK_STREAM if service_protocol == 'tcp' else socket.SOCK_DGRAM
         # App readiness confirms the protected overlay.  The accepted catalog
         # is applied asynchronously, so a TCP listener may bind shortly

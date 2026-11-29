@@ -288,7 +288,9 @@ Current implementation note:
   executable against a Python reference peer for each admitted transport and
   its foreground runtime lifecycle. A separate full-Python-runtime E2E lane
   qualifies the Linux Swift PSK handshake and asynchronous ChannelMux TCP/UDP
-  service round trips over TCP, cleartext WebSocket, and myudp, including the
+  service round trips over TCP, cleartext WebSocket, and myudp, including
+  bounded Python and native runtime log tails when the authenticated startup
+  assertion fails, and the
   Python TCP RTT PING/PONG lower-transport control exchange, the WebSocket
   APP/PING/PONG envelope, myudp DATA_BATCH stream/control framing, and recovery
   after the Python peer process restarts. The independent Python myudp peer used

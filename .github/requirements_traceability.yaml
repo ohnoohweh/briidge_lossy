@@ -182,7 +182,8 @@ REQ-AUT-001:
     # Full Python TCP/WS/myudp catalog publication, live withdrawal, reverse service delivery, and recovery.
     # Covers the bounded listener-publication wait after authenticated readiness,
     # including transient pre-send refusal/abort retries with fresh sockets
-    # and worker-partitioned port allocation under xdist.
+    # and worker-partitioned port allocation under xdist. Authentication
+    # startup failures include bounded logs from both process participants.
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_python_runtime_linux_swift_service_round_trip
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_tcp_secure_link_psk_happy_path
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_tcp_secure_link_psk_compress_layer_disabled
