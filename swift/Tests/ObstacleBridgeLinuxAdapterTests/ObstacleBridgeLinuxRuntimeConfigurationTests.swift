@@ -291,8 +291,8 @@ struct ObstacleBridgeLinuxRuntimeConfigurationTests {
         ))
         try client.handleServerAcknowledgement(server.handleClientProof(proof))
         var incoming = [
-            client.protect(ObstacleBridgeDeliveryFenceCodec.encodePing(txNS: 19, echoNS: 0, deliveredSequence: 0)),
-            client.protect(ObstacleBridgeDeliveryFenceCodec.encodeData(sequence: 1, payload: Data("channel-mux".utf8))),
+            try client.protect(ObstacleBridgeDeliveryFenceCodec.encodePing(txNS: 19, echoNS: 0, deliveredSequence: 0)),
+            try client.protect(ObstacleBridgeDeliveryFenceCodec.encodeData(sequence: 1, payload: Data("channel-mux".utf8))),
         ]
         var sent: [Data] = []
         let lower = ObstacleBridgeLinuxOverlayTransportSession(
