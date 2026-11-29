@@ -290,6 +290,51 @@ struct ObstacleBridgeLinuxRuntimeConfigurationTests {
         #expect(session.observedPublicPort == 443)
     }
 
+    @Test func streamHandshakeWritesPeerFenceAcknowledgementAfterQueuedProbe() throws {
+        let psk = Data("stream-bootstrap-peer-ping-psk".utf8)
+        let server = try ObstacleBridgeSecureLinkPSKServer(psk: psk)
+        var exchanges = 0
+        var sent: [Data] = []
+        let lower = ObstacleBridgeLinuxOverlayTransportSession(
+            exchange: { wire in
+                exchanges += 1
+                if server.state.sessionID == 0 {
+                    return try server.handleClientHello(wire, serverNonce: Data(repeating: 7, count: 32))
+                }
+                if !server.state.authenticated {
+                    return try server.handleClientProof(wire)
+                }
+                if wire.prefix(4) == Data([0x4f, 0x42, 0x50, 0x41]) {
+                    return try server.protect(ObstacleBridgeDeliveryFenceCodec.encodePing(
+                        txNS: 31, echoNS: 0, deliveredSequence: 0
+                    ))
+                }
+                let ping = try ObstacleBridgeDeliveryFenceCodec.decode(server.unprotect(wire))
+                #expect(ping.kind == .ping)
+                return try server.protect(ObstacleBridgeDeliveryFenceCodec.encodePong(
+                    echoTxNS: try ObstacleBridgeDeliveryFenceCodec.pingFields(ping.body).txNS,
+                    deliveredSequence: 0
+                ))
+            },
+            send: { sent.append($0) },
+            close: {}
+        )
+        let adapter = ObstacleBridgeOverlayLayerTransportAdapter(
+            clientPSK: String(decoding: psk, as: UTF8.self),
+            deliveryFenceEnabled: true
+        )
+        let session = ObstacleBridgeLinuxConfiguredSession(
+            lowerSession: lower, overlayAdapter: adapter, transport: .tcp
+        )
+
+        try session.completeClientHandshake(sessionID: 77, clientNonce: Data(repeating: 9, count: 32))
+
+        #expect(adapter.secureLinkProtocolState()?.authenticated == true)
+        #expect(exchanges == 4)
+        #expect(sent.count == 1)
+        #expect((try ObstacleBridgeDeliveryFenceCodec.decode(try server.unprotect(sent[0]))).kind == .pong)
+    }
+
     @Test func streamListenerAcknowledgesFencedControlsBeforeDeliveringPayload() throws {
         let psk = Data("stream-listener-fence-psk".utf8)
         let client = try ObstacleBridgeSecureLinkPSKClient(psk: psk)

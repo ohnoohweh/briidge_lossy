@@ -31,6 +31,10 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
 
     public struct InboundSnapshot {
         public let emittedFrames: [Data]
+        /// Delivery-fence acknowledgements answer an already-received record.
+        /// They must be written without consuming the next request/reply turn
+        /// on a stream transport.
+        public let acknowledgementFrames: [Data]
         public let deliveredPayloads: [Data]
     }
 
@@ -471,6 +475,7 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
     ) -> InboundSnapshot {
         var deliveredPayloads: [Data] = []
         var emittedFrames: [Data] = []
+        var acknowledgementFrames: [Data] = []
         if let peerAddressRuntime {
             let peerAddressSnapshot = peerAddressRuntime.handleInboundFrame(
                 payload,
@@ -480,6 +485,7 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
             if peerAddressSnapshot.consumed {
                 return InboundSnapshot(
                     emittedFrames: peerAddressSnapshot.emittedFrames,
+                    acknowledgementFrames: [],
                     deliveredPayloads: []
                 )
             }
@@ -526,7 +532,9 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
                 }
             }
             if deliveryFenceEnabled, let fence = deliveryFenceRuntime.handleInbound(decompressed) {
-                emittedFrames.append(contentsOf: protectFenceRecords(fence.emittedRecords))
+                let acknowledgements = protectFenceRecords(fence.emittedRecords)
+                emittedFrames.append(contentsOf: acknowledgements)
+                acknowledgementFrames.append(contentsOf: acknowledgements)
                 deliveredPayloads.append(contentsOf: fence.deliveredPayloads)
             } else {
                 // A mixed-version peer has no outer fence.  Preserve the
@@ -558,7 +566,11 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
                 ))
             }
         }
-        return InboundSnapshot(emittedFrames: emittedFrames, deliveredPayloads: deliveredPayloads)
+        return InboundSnapshot(
+            emittedFrames: emittedFrames,
+            acknowledgementFrames: acknowledgementFrames,
+            deliveredPayloads: deliveredPayloads
+        )
     }
 
     private func protectFenceRecords(_ records: [Data]) -> [Data] {

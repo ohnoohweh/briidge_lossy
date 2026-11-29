@@ -510,7 +510,20 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
         }
         var pending = initialFrames
         var delivered: [Data] = []
-        while !pending.isEmpty || (requireDeliveredPayload && delivered.isEmpty) {
+        var deferredAcknowledgements: [Data] = []
+        while !pending.isEmpty || !deferredAcknowledgements.isEmpty || (requireDeliveredPayload && delivered.isEmpty) {
+            // SecureLink counters are monotonic.  An inbound peer PING can
+            // produce a PONG after this side has already created its own
+            // bootstrap PING, so preserve wire-counter order by sending the
+            // queued request/reply frames first and only then write the
+            // acknowledgement one-way.
+            if pending.isEmpty, !deferredAcknowledgements.isEmpty {
+                for acknowledgement in deferredAcknowledgements {
+                    try sendSecureLinkBoundaryFrame(acknowledgement)
+                }
+                deferredAcknowledgements.removeAll(keepingCapacity: true)
+                continue
+            }
             let wire: Data
             if !pending.isEmpty {
                 let outbound = pending.removeFirst()
@@ -524,23 +537,18 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
                 wire = try lowerSession.receive()
             }
             let inbound = handleSecureLinkBoundaryFrame(wire, adapter: overlayAdapter)
-            let deliveredBefore = delivered.count
             delivered.append(contentsOf: inbound.deliveredPayloads)
-            if delivered.count > deliveredBefore {
-                // The PONG generated for a delivered peer record is an
-                // acknowledgement, not a request/reply turn.  Sending it
-                // one-way prevents a peer that correctly emits no response
-                // from stalling the synchronous compatibility path.  The
-                // authenticated bootstrap controls, by contrast, retain
-                // their ordered lower-transport replies: peer-address
-                // discovery and the initial delivery-fence PING must drain
-                // their replies before asynchronous ownership begins.
-                for reply in inbound.emittedFrames {
-                    try sendSecureLinkBoundaryFrame(reply)
+            // A fence PONG acknowledges an inbound record.  It is not a new
+            // request, so writing it through `exchange` would consume the
+            // reply for a queued peer-address or local fence probe.
+            var repliesAwaitingResponse = inbound.emittedFrames
+            for acknowledgement in inbound.acknowledgementFrames {
+                deferredAcknowledgements.append(acknowledgement)
+                if let index = repliesAwaitingResponse.firstIndex(of: acknowledgement) {
+                    repliesAwaitingResponse.remove(at: index)
                 }
-            } else {
-                pending.append(contentsOf: inbound.emittedFrames)
             }
+            pending.append(contentsOf: repliesAwaitingResponse)
         }
         return delivered
     }
