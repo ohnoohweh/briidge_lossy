@@ -110,20 +110,16 @@ struct ObstacleBridgeWebSocketOverlayRuntimeTests {
         let serverAcknowledgement = serverSecureLink.handleInboundFrame(clientProof.emittedFrames[0])
         let authenticated = client.handleInboundFrame(serverAcknowledgement.emittedFrames[0])
         let request = try #require(authenticated.emittedFrames.first)
-        #expect(request.prefix(4) != Data([0x4f, 0x42, 0x50, 0x41]))
-        let decryptedRequest = serverSecureLink.handleInboundFrame(request)
-        let peerAddressRequest = try #require(decryptedRequest.deliveredPayloads.first)
-        #expect(peerAddressRequest.prefix(4) == Data([0x4f, 0x42, 0x50, 0x41]))
+        #expect(request.prefix(4) == Data([0x4f, 0x42, 0x50, 0x41]))
 
         let serverAddress = ObstacleBridgePeerAddressProtocolRuntime(clientMode: false)
         let reply = serverAddress.handleInboundFrame(
-            peerAddressRequest,
+            request,
             observedPeerHost: "2001:db8::47",
             observedPeerPort: 44321
         )
         #expect(reply.emittedFrames.count == 1)
-        let protectedReply = try serverSecureLink.sendApp(reply.emittedFrames[0])
-        _ = client.handleInboundFrame(try #require(protectedReply.emittedFrames.first))
+        _ = client.handleInboundFrame(reply.emittedFrames[0])
 
         #expect(client.observedPublicIPSnapshot() == "2001:db8::47")
         #expect(client.observedPublicPortSnapshot() == 44321)

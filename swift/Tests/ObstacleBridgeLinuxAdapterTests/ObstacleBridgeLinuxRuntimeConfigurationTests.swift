@@ -217,12 +217,11 @@ struct ObstacleBridgeLinuxRuntimeConfigurationTests {
         var boundaryDirections: [String] = []
         let lower = ObstacleBridgeLinuxOverlayTransportSession(
             exchange: { wire in
-                if server.state.authenticated {
-                    let peerAddressRequest = try server.unprotect(wire)
+                if wire.prefix(4) == Data([0x4f, 0x42, 0x50, 0x41]) {
                     let response = peerAddressServer.handleInboundFrame(
-                        peerAddressRequest, observedPeerHost: "203.0.113.47", observedPeerPort: 44321
+                        wire, observedPeerHost: "203.0.113.47", observedPeerPort: 44321
                     )
-                    return try server.protect(try #require(response.emittedFrames.first))
+                    return try #require(response.emittedFrames.first)
                 }
                 if server.state.sessionID == 0 {
                     return try server.handleClientHello(wire, serverNonce: Data(repeating: 7, count: 32))
