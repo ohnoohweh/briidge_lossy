@@ -395,6 +395,35 @@ class SecureLinkPskSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(server_inner.frames_to_securelink, 3)
         self.assertEqual(server_inner.frames_from_securelink, 3)
 
+    async def test_server_acknowledges_handshake_before_publishing_readiness(self):
+        client_inner = FakeInnerSession()
+        server_inner = FakeInnerSession()
+        client_inner.connect_peer(server_inner)
+        server_inner.connect_peer(client_inner)
+        client = SecureLinkPskSession(client_inner, _args(tcp_peer='127.0.0.1'), 'tcp')
+        server = SecureLinkPskSession(server_inner, _args(), 'tcp')
+
+        ordering = []
+        original_ack = server._send_server_handshake_ack
+
+        def record_ack(*args, **kwargs) -> None:
+            ordering.append('ack')
+            original_ack(*args, **kwargs)
+
+        server._send_server_handshake_ack = record_ack
+
+        def record_ready(connected: bool) -> None:
+            if connected:
+                ordering.append('ready')
+
+        server.set_on_state_change(record_ready)
+        await client.start()
+        await server.start()
+        server_inner.emit_state(True)
+        client_inner.emit_state(True)
+        self.assertTrue(await client.wait_connected(timeout=0.1))
+        self.assertEqual(ordering[:2], ['ack', 'ready'])
+
     async def test_disconnected_transport_lifecycle_clears_authenticated_state_even_if_inner_is_stale(self):
         client_inner = FakeInnerSession()
         server_inner = FakeInnerSession()

@@ -259,6 +259,7 @@ REQ-AUT-002:
   unit_tests:
     - tests/unit/test_secure_link_psk.py::test_psk_handshake_and_protected_data_flow_over_wrapped_inner_session
     - tests/unit/test_secure_link_psk.py::test_psk_server_authenticates_before_first_application_payload
+    - tests/unit/test_secure_link_psk.py::test_server_acknowledges_handshake_before_publishing_readiness
 
 REQ-AUT-003:
   integration_tests:

@@ -1180,6 +1180,7 @@ class SecureLinkPskSession(ISession):
         peer_id: Optional[int],
         event: str,
         rekey_completed: bool,
+        publish_readiness: bool = True,
     ) -> None:
         now = time.time()
         self._preserve_connected_during_epoch_restart = False
@@ -1252,8 +1253,9 @@ class SecureLinkPskSession(ISession):
         # Without this edge a preserved listener stays boolean-connected and
         # can retain reply records indefinitely after a WebSocket/TCP/QUIC
         # replacement.
-        self._last_connected = False
-        self._refresh_connected_state()
+        if publish_readiness:
+            self._last_connected = False
+            self._refresh_connected_state()
 
     def _mark_peer_confirmed_authenticated(
         self,
@@ -3596,8 +3598,13 @@ class SecureLinkPskSession(ISession):
                 peer_id=peer_id,
                 event="authenticated",
                 rekey_completed=False,
+                # The first server DATA frame is the empty SecureLink
+                # acknowledgement.  Publishing readiness first lets the
+                # outer delivery fence send its PING at counter 1, which a
+                # client must reject because it is still awaiting that empty
+                # acknowledgement.
+                publish_readiness=self._client_mode,
             )
-            self._refresh_connected_state()
             newly_authenticated = True
         elif not state.peer_confirmed_authenticated:
             self._mark_peer_confirmed_authenticated(
@@ -3608,6 +3615,8 @@ class SecureLinkPskSession(ISession):
             )
         if newly_authenticated and not self._client_mode:
             self._send_server_handshake_ack(state, peer_id=peer_id)
+            self._last_connected = False
+            self._refresh_connected_state()
         if not plaintext:
             return
         if not self._client_mode and peer_id is not None:
