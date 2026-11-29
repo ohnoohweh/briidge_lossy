@@ -252,6 +252,7 @@ struct ObstacleBridgeLinuxRuntimeConfigurationTests {
     @Test func streamHandshakeSendsAuthenticatedFenceProbeWithoutAwaitingItsPong() throws {
         let psk = Data("stream-bootstrap-psk".utf8)
         let server = try ObstacleBridgeSecureLinkPSKServer(psk: psk)
+        let peerAddressServer = ObstacleBridgePeerAddressProtocolRuntime(clientMode: false)
         var sent: [Data] = []
         var exchanges = 0
         let lower = ObstacleBridgeLinuxOverlayTransportSession(
@@ -260,7 +261,13 @@ struct ObstacleBridgeLinuxRuntimeConfigurationTests {
                 if server.state.sessionID == 0 {
                     return try server.handleClientHello(wire, serverNonce: Data(repeating: 7, count: 32))
                 }
-                return try server.handleClientProof(wire)
+                if !server.isAuthenticated {
+                    return try server.handleClientProof(wire)
+                }
+                let peerAddress = peerAddressServer.handleInboundFrame(
+                    try server.unprotect(wire), observedPeerHost: "203.0.113.47", observedPeerPort: 44321
+                )
+                return try server.protect(try #require(peerAddress.emittedFrames.first))
             },
             send: { sent.append($0) },
             close: {}
@@ -276,7 +283,7 @@ struct ObstacleBridgeLinuxRuntimeConfigurationTests {
         try session.completeClientHandshake(sessionID: 77, clientNonce: Data(repeating: 9, count: 32))
 
         #expect(adapter.secureLinkProtocolState()?.authenticated == true)
-        #expect(exchanges == 2)
+        #expect(exchanges == 3)
         let decrypted = try sent.map { try server.unprotect($0) }
         let fenceProbe = try #require(decrypted.first(where: {
             (try? ObstacleBridgeDeliveryFenceCodec.decode($0))?.kind == .ping
