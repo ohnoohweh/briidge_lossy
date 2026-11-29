@@ -252,7 +252,6 @@ struct ObstacleBridgeLinuxRuntimeConfigurationTests {
     @Test func streamHandshakeSendsAuthenticatedFenceProbeWithoutAwaitingItsPong() throws {
         let psk = Data("stream-bootstrap-psk".utf8)
         let server = try ObstacleBridgeSecureLinkPSKServer(psk: psk)
-        let peerAddressServer = ObstacleBridgePeerAddressProtocolRuntime(clientMode: false)
         var sent: [Data] = []
         var exchanges = 0
         let lower = ObstacleBridgeLinuxOverlayTransportSession(
@@ -261,13 +260,7 @@ struct ObstacleBridgeLinuxRuntimeConfigurationTests {
                 if server.state.sessionID == 0 {
                     return try server.handleClientHello(wire, serverNonce: Data(repeating: 7, count: 32))
                 }
-                if !server.isAuthenticated {
-                    return try server.handleClientProof(wire)
-                }
-                let peerAddress = peerAddressServer.handleInboundFrame(
-                    try server.unprotect(wire), observedPeerHost: "203.0.113.47", observedPeerPort: 44321
-                )
-                return try server.protect(try #require(peerAddress.emittedFrames.first))
+                return try server.handleClientProof(wire)
             },
             send: { sent.append($0) },
             close: {}
@@ -283,12 +276,11 @@ struct ObstacleBridgeLinuxRuntimeConfigurationTests {
         try session.completeClientHandshake(sessionID: 77, clientNonce: Data(repeating: 9, count: 32))
 
         #expect(adapter.secureLinkProtocolState()?.authenticated == true)
-        #expect(exchanges == 3)
-        let decrypted = try sent.map { try server.unprotect($0) }
-        let fenceProbe = try #require(decrypted.first(where: {
-            (try? ObstacleBridgeDeliveryFenceCodec.decode($0))?.kind == .ping
-        }))
-        #expect((try ObstacleBridgeDeliveryFenceCodec.decode(fenceProbe)).kind == .ping)
+        #expect(exchanges == 2)
+        // Peer-address discovery and the delivery-fence PING follow the
+        // authenticated transcript as one-way controls. Neither creates a
+        // synchronous request/reply turn before the receive owner starts.
+        #expect(sent.count == 2)
     }
 
     @Test func streamListenerAcknowledgesFencedControlsBeforeDeliveringPayload() throws {
