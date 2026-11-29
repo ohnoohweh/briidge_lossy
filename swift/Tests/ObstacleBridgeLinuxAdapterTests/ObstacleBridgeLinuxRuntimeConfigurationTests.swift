@@ -305,15 +305,12 @@ struct ObstacleBridgeLinuxRuntimeConfigurationTests {
                     return try server.handleClientProof(wire)
                 }
                 if wire.prefix(4) == Data([0x4f, 0x42, 0x50, 0x41]) {
-                    return try server.protect(ObstacleBridgeDeliveryFenceCodec.encodePing(
-                        txNS: 31, echoNS: 0, deliveredSequence: 0
-                    ))
+                    return Data([0x4f, 0x42, 0x50, 0x41, 0x02, 0x02, 0x04, 127, 0, 0, 1, 0x01, 0xbb])
                 }
                 let ping = try ObstacleBridgeDeliveryFenceCodec.decode(server.unprotect(wire))
                 #expect(ping.kind == .ping)
-                return try server.protect(ObstacleBridgeDeliveryFenceCodec.encodePong(
-                    echoTxNS: try ObstacleBridgeDeliveryFenceCodec.pingFields(ping.body).txNS,
-                    deliveredSequence: 0
+                return try server.protect(ObstacleBridgeDeliveryFenceCodec.encodePing(
+                    txNS: 31, echoNS: 0, deliveredSequence: 0
                 ))
             },
             send: { sent.append($0) },

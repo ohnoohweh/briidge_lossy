@@ -484,7 +484,7 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
             )
             if peerAddressSnapshot.consumed {
                 return InboundSnapshot(
-                    emittedFrames: peerAddressSnapshot.emittedFrames,
+                    emittedFrames: peerAddressSnapshot.emittedFrames + authenticatedBootstrapFrames(),
                     acknowledgementFrames: [],
                     deliveredPayloads: []
                 )
@@ -550,27 +550,34 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
             let now = UInt64(max(0, lifecycleTimeProvider()) * 1_000)
             applyCore(.authenticatedReceiveProgress(epoch: epoch, nowMilliseconds: now))
         }
-        // The peer-address protocol lives beneath SecureLink.  Emit its
-        // client request only after the protected handshake is authenticated;
-        // otherwise a strict peer waiting for CLIENT_HELLO would block.
-        if secureLinkAdapter?.protocolState?.authenticated == true {
-            let secureSessionID = secureLinkAdapter?.statusSnapshot().sessionID ?? 0
-            if deliveryFenceEnabled, deliveryFenceSecureLinkSessionID != secureSessionID {
-                deliveryFenceSecureLinkSessionID = secureSessionID
-                deliveryFenceRuntime.lowerDisconnected()
-            }
-            emittedFrames.append(contentsOf: peerAddressRuntime?.handleTransportConnected() ?? [])
-            if deliveryFenceEnabled && !deliveryFenceRuntime.isConnected {
-                emittedFrames.append(contentsOf: protectFenceRecords(
-                    deliveryFenceRuntime.lowerReady(nowNanoseconds: DispatchTime.now().uptimeNanoseconds)
-                ))
-            }
-        }
+        emittedFrames.append(contentsOf: authenticatedBootstrapFrames())
         return InboundSnapshot(
             emittedFrames: emittedFrames,
             acknowledgementFrames: acknowledgementFrames,
             deliveredPayloads: deliveredPayloads
         )
+    }
+
+    /// The peer-address exchange is raw lower-transport control, whereas the
+    /// fence probe is authenticated application traffic.  Keep them ordered:
+    /// a Python stream peer can emit its first protected catalog before it
+    /// drains the raw address request, so issuing both controls together lets
+    /// a synchronous owner consume the address reply as the fence response.
+    private func authenticatedBootstrapFrames() -> [Data] {
+        guard secureLinkAdapter?.protocolState?.authenticated == true else { return [] }
+        let secureSessionID = secureLinkAdapter?.statusSnapshot().sessionID ?? 0
+        if deliveryFenceEnabled, deliveryFenceSecureLinkSessionID != secureSessionID {
+            deliveryFenceSecureLinkSessionID = secureSessionID
+            deliveryFenceRuntime.lowerDisconnected()
+        }
+        var frames = peerAddressRuntime?.handleTransportConnected() ?? []
+        guard peerAddressRuntime?.clientDiscoveryComplete ?? true else { return frames }
+        if deliveryFenceEnabled && !deliveryFenceRuntime.isConnected {
+            frames.append(contentsOf: protectFenceRecords(
+                deliveryFenceRuntime.lowerReady(nowNanoseconds: DispatchTime.now().uptimeNanoseconds)
+            ))
+        }
+        return frames
     }
 
     private func protectFenceRecords(_ records: [Data]) -> [Data] {

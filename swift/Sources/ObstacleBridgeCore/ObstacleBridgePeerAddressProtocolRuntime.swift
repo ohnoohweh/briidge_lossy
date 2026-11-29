@@ -17,6 +17,15 @@ public final class ObstacleBridgePeerAddressProtocolRuntime {
     private(set) var observedPublicPort: Int?
     private var requestSent = false
 
+    /// Stream bootstrap must finish this lower-transport exchange before an
+    /// outer authenticated delivery-fence probe is started.  A peer may
+    /// publish protected ChannelMux traffic as soon as SecureLink completes;
+    /// overlapping that traffic with the raw address reply makes a stream
+    /// request/reply owner associate the reply with the wrong control frame.
+    var clientDiscoveryComplete: Bool {
+        !clientMode || (requestSent && observedPublicPort != nil)
+    }
+
     public init(clientMode: Bool) {
         self.clientMode = clientMode
     }
