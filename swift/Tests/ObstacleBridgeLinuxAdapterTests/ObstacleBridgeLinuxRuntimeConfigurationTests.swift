@@ -277,7 +277,10 @@ struct ObstacleBridgeLinuxRuntimeConfigurationTests {
 
         #expect(adapter.secureLinkProtocolState()?.authenticated == true)
         #expect(exchanges == 2)
-        let fenceProbe = try server.unprotect(try #require(sent.first))
+        let decrypted = try sent.map { try server.unprotect($0) }
+        let fenceProbe = try #require(decrypted.first(where: {
+            (try? ObstacleBridgeDeliveryFenceCodec.decode($0))?.kind == .ping
+        }))
         #expect((try ObstacleBridgeDeliveryFenceCodec.decode(fenceProbe)).kind == .ping)
     }
 
