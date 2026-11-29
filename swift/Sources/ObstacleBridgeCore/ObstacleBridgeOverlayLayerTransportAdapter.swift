@@ -521,7 +521,12 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
                     observedPeerPort: observedPeerPort
                 )
                 if peerAddressSnapshot.consumed {
-                    emittedFrames.append(contentsOf: peerAddressSnapshot.emittedFrames)
+                    // Peer-address discovery sits below SecureLink, so a
+                    // response discovered after decryption must re-enter the
+                    // protected lower layer.  Sending it directly here put a
+                    // cleartext OBPA record on a PSK stream, which strict
+                    // Python listeners correctly reject as an invalid frame.
+                    emittedFrames.append(contentsOf: protectPeerAddressRecords(peerAddressSnapshot.emittedFrames))
                     continue
                 }
             }
@@ -551,7 +556,9 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
                 deliveryFenceSecureLinkSessionID = secureSessionID
                 deliveryFenceRuntime.lowerDisconnected()
             }
-            emittedFrames.append(contentsOf: peerAddressRuntime?.handleTransportConnected() ?? [])
+            emittedFrames.append(contentsOf: protectPeerAddressRecords(
+                peerAddressRuntime?.handleTransportConnected() ?? []
+            ))
             if deliveryFenceEnabled && !deliveryFenceRuntime.isConnected {
                 emittedFrames.append(contentsOf: protectFenceRecords(
                     deliveryFenceRuntime.lowerReady(nowNanoseconds: DispatchTime.now().uptimeNanoseconds)
@@ -568,6 +575,17 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
                 return snapshot.emittedFrames
             }
             return secureLinkAdapter == nil ? [compressed] : []
+        }
+    }
+
+    /// Peer-address control is intentionally below SecureLink and above the
+    /// native transport.  Unlike a delivery-fence record, it must not pass
+    /// through compression or acquire a fence sequence, but it must be
+    /// protected whenever SecureLink is active.
+    private func protectPeerAddressRecords(_ records: [Data]) -> [Data] {
+        records.flatMap { record in
+            guard let secureLinkAdapter else { return [record] }
+            return (try? secureLinkAdapter.handleOutboundPayload(record))?.emittedFrames ?? []
         }
     }
 
