@@ -249,10 +249,9 @@ struct ObstacleBridgeLinuxRuntimeConfigurationTests {
         #expect(session.observedPublicPort == 44321)
     }
 
-    @Test func streamHandshakeSendsAuthenticatedFenceProbeWithoutAwaitingItsPong() throws {
+    @Test func streamHandshakeDrainsPeerAddressAndFenceRepliesBeforeReceiveOwnership() throws {
         let psk = Data("stream-bootstrap-psk".utf8)
         let server = try ObstacleBridgeSecureLinkPSKServer(psk: psk)
-        var sent: [Data] = []
         var exchanges = 0
         let lower = ObstacleBridgeLinuxOverlayTransportSession(
             exchange: { wire in
@@ -260,9 +259,19 @@ struct ObstacleBridgeLinuxRuntimeConfigurationTests {
                 if server.state.sessionID == 0 {
                     return try server.handleClientHello(wire, serverNonce: Data(repeating: 7, count: 32))
                 }
-                return try server.handleClientProof(wire)
+                if !server.state.authenticated {
+                    return try server.handleClientProof(wire)
+                }
+                if wire.prefix(4) == Data([0x4f, 0x42, 0x50, 0x41]) {
+                    return Data([0x4f, 0x42, 0x50, 0x41, 0x02, 0x02, 0x04, 127, 0, 0, 1, 0x01, 0xbb])
+                }
+                let ping = try ObstacleBridgeDeliveryFenceCodec.decode(server.unprotect(wire))
+                #expect(ping.kind == .ping)
+                return try server.protect(ObstacleBridgeDeliveryFenceCodec.encodePong(
+                    echoTxNS: try ObstacleBridgeDeliveryFenceCodec.pingFields(ping.body).txNS,
+                    deliveredSequence: 0
+                ))
             },
-            send: { sent.append($0) },
             close: {}
         )
         let adapter = ObstacleBridgeOverlayLayerTransportAdapter(
@@ -276,11 +285,9 @@ struct ObstacleBridgeLinuxRuntimeConfigurationTests {
         try session.completeClientHandshake(sessionID: 77, clientNonce: Data(repeating: 9, count: 32))
 
         #expect(adapter.secureLinkProtocolState()?.authenticated == true)
-        #expect(exchanges == 2)
-        // Peer-address discovery and the delivery-fence PING follow the
-        // authenticated transcript as one-way controls. Neither creates a
-        // synchronous request/reply turn before the receive owner starts.
-        #expect(sent.count == 2)
+        #expect(exchanges == 4)
+        #expect(session.observedPublicIP == "127.0.0.1")
+        #expect(session.observedPublicPort == 443)
     }
 
     @Test func streamListenerAcknowledgesFencedControlsBeforeDeliveringPayload() throws {

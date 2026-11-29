@@ -464,8 +464,7 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
         guard let overlayAdapter else { return }
         // OBSTACLEBRIDGE-CONCURRENCY: serial; test=ObstacleBridgeLinuxRuntimeConfigurationTests
         let delivered = try exchangeAdapterFrames(
-            try overlayAdapter.handleTransportConnected(sessionID: sessionID, clientNonce: clientNonce).emittedFrames,
-            bootstrapAuthenticatedControlsAreOneWay: snapshot.transport != ObstacleBridgeLinuxTransport.myudp.rawValue
+            try overlayAdapter.handleTransportConnected(sessionID: sessionID, clientNonce: clientNonce).emittedFrames
         )
         if !delivered.isEmpty {
             requestLock.lock()
@@ -485,10 +484,10 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
         return handshakeDeliveredPayloads.popFirst()
     }
 
+    // OBSTACLEBRIDGE-CONCURRENCY: serial; test=ObstacleBridgeLinuxRuntimeConfigurationTests
     private func exchangeAdapterFrames(
         _ initialFrames: [Data],
-        requireDeliveredPayload: Bool = false,
-        bootstrapAuthenticatedControlsAreOneWay: Bool = false
+        requireDeliveredPayload: Bool = false
     ) throws -> [Data] {
         guard let overlayAdapter else { return [] }
         // OBSTACLEBRIDGE-CONCURRENCY: serial; test=ObstacleBridgeLinuxRuntimeConfigurationTests
@@ -527,17 +526,15 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
             let inbound = handleSecureLinkBoundaryFrame(wire, adapter: overlayAdapter)
             let deliveredBefore = delivered.count
             delivered.append(contentsOf: inbound.deliveredPayloads)
-            if delivered.count > deliveredBefore
-                    || (bootstrapAuthenticatedControlsAreOneWay
-                        && overlayAdapter.secureLinkProtocolState()?.authenticated == true) {
+            if delivered.count > deliveredBefore {
                 // The PONG generated for a delivered peer record is an
                 // acknowledgement, not a request/reply turn.  Sending it
                 // one-way prevents a peer that correctly emits no response
                 // from stalling the synchronous compatibility path.  The
-                // same applies once bootstrap has authenticated: the peer can
-                // independently send a delivery-fence PING before this side
-                // owns asynchronous receive, and its PONG must not be turned
-                // into a second synchronous exchange.
+                // authenticated bootstrap controls, by contrast, retain
+                // their ordered lower-transport replies: peer-address
+                // discovery and the initial delivery-fence PING must drain
+                // their replies before asynchronous ownership begins.
                 for reply in inbound.emittedFrames {
                     try sendSecureLinkBoundaryFrame(reply)
                 }
