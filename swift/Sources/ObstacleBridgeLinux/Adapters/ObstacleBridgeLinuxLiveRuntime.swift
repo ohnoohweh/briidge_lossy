@@ -456,29 +456,6 @@ public final class ObstacleBridgeLinuxLiveRuntime: @unchecked Sendable {
         }
     }
 
-    /// Queues an application record without reserving the receive owner's
-    /// compatibility-reply slot. Kept internal so integration coverage can
-    /// qualify that owner without adding another public request/reply API.
-    // OBSTACLEBRIDGE-CONCURRENCY: serial; test=ObstacleBridgeLinuxLiveRuntimeTests
-    func sendOneWay(_ payload: Data) throws {
-        try queue.sync {
-            guard !stopped, let session, configuredRuntime.status().appReady else {
-                throw ObstacleBridgeLinuxLiveRuntimeError.notRunning
-            }
-            do {
-                try session.sendOneWay(payload)
-                refreshStatusProjection()
-            } catch {
-                if inboundOnly {
-                    apply(coordinator.handle(.stop))
-                } else if let epoch = activeCoordinatorEpoch {
-                    apply(coordinator.handle(.transportFailed(epoch: epoch, reason: error.localizedDescription)))
-                }
-                throw error
-            }
-        }
-    }
-
     /// Forces a fresh authenticated epoch without allowing callbacks from the
     /// previous session to become current again.
     public func reconnect() {

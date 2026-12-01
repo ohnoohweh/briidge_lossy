@@ -667,11 +667,6 @@ struct ObstacleBridgeLinuxLiveRuntimeTests {
         #expect(connected.wait(timeout: .now() + 3) == .success)
         #expect(waitUntil { runtime.status().receiveLoopState == "running" })
         #expect(runtime.status().receiveEpoch == runtime.configuredRuntime.connectionEpoch)
-        // The fixture sends application data only after this one-way probe.
-        // Unlike `send`, it does not reserve the owner's compatibility-reply
-        // slot, so this qualifies the long-lived receive owner directly.
-        try runtime.sendOneWay(Data("receive-owner-probe".utf8))
-        #expect(waitUntil { runtime.status().receivedFrames >= 1 })
         runtime.stop()
         #expect(runtime.status().receiveLoopState == "stopped")
         #expect(runtime.status().receiveQueueDepth == 0)

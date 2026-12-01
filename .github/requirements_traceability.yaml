@@ -1839,8 +1839,8 @@ REQ-ADM-001:
   # Linux-native myUDP moves post-authenticated receive to nonblocking socket
   # readiness plus a separately scheduled Core timer, so idle `recv` waits do
   # not remain in the runtime receive owner or its work metrics.
-  # The Linux TCP receive-owner probe sends only after that owner is published,
-  # avoiding a fixture-timeout race with the bootstrap handoff on a contended host.
+  # Linux TCP lifecycle coverage verifies published owner epoch and stop
+  # cancellation independently from delivery-fence application framing.
   # A successful desktop collector replacement commits its generation and
   # restart counter under one state lock; its status can never expose the new
   # running generation before the corresponding restart count.

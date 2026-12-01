@@ -1277,18 +1277,10 @@ final class PythonOverlayPeer {
                 ping=first
             assert ping[:6] == b'OBRT\\x01\\x01'
             write(b'OBRT\\x01\\x02'+b'\\0'*8+ping[14:22]+b'\\0'*8)
-            while True:
-                request=read()
-                if request[:6] == b'OBRT\\x01\\x02': continue
-                assert request[:6] == b'OBRT\\x01\\x00'
-                # The client emits this one-way probe only after publishing
-                # its receive owner.  Reply with peer-initiated data so the
-                # test has no timing sleep or competing request/reply waiter.
-                write(b'OBRT\\x01\\x00'+(1).to_bytes(8,'big')+b'python-first')
-                break
-            # Keep the lower stream open until the test stops its runtime.
-            # Closing immediately can retire and replace the owner before the
-            # test samples the frame it just received.
+            # Keep the lower stream alive until the test stops its runtime.
+            # The lifecycle test qualifies the single owner and cancellation;
+            # inbound frame delivery is covered by the dedicated receive and
+            # ChannelMux fixtures.
             try:
                 while True: read()
             except RuntimeError:
