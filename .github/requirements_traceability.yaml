@@ -852,6 +852,7 @@ REQ-LIFE-001:
     - tests/unit/test_connection_lifecycle.py::test_event_rejects_negative_epoch
     - tests/unit/test_connection_lifecycle.py::test_rotation_result_exposes_transport_policy_metadata
     - tests/unit/test_connection_lifecycle.py::test_myudp_emits_ordered_lifecycle_events_with_one_epoch
+    - tests/unit/test_connection_lifecycle.py::test_myudp_runtime_publishes_disconnected_when_udp_transport_is_lost
     - tests/unit/test_connection_lifecycle.py::test_myudp_rotation_advances_epoch_until_recovery_or_cycle_exhaustion
     - tests/unit/test_connection_lifecycle.py::test_listener_peer_without_completed_app_payload_has_bounded_deadline
     - tests/unit/test_secure_link_psk.py::test_lifecycle_forwards_transport_epoch_and_rotation_request
@@ -887,6 +888,7 @@ REQ-LIFE-002:
     # a fresh retryable epoch after a delayed UDP port-unreachable.
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_myudp_receive_idle_client_parity
   unit_tests:
+    - tests/unit/test_connection_lifecycle.py::test_myudp_runtime_publishes_disconnected_when_udp_transport_is_lost
     - tests/unit/test_connection_lifecycle.py::test_myudp_rotation_advances_epoch_until_recovery_or_cycle_exhaustion
     - tests/unit/test_channel_mux_listener_mode.py::test_reconnect_reannounces_tun_open_when_first_epoch_open_is_lost
     - tests/unit/test_channel_mux_listener_mode.py::test_transport_epoch_tun_recovery_reopens_after_delayed_app_readiness

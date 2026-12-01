@@ -78,6 +78,7 @@ ARC-CMP-001:
     - tests/unit/test_connection_lifecycle.py::test_rotation_result_exposes_transport_policy_metadata
     - tests/unit/test_connection_lifecycle.py::test_myudp_emits_ordered_lifecycle_events_with_one_epoch
     - tests/unit/test_connection_lifecycle.py::test_myudp_runtime_publishes_connected_immediately_after_valid_rtt
+    - tests/unit/test_connection_lifecycle.py::test_myudp_runtime_publishes_disconnected_when_udp_transport_is_lost
     - tests/unit/test_connection_lifecycle.py::test_myudp_rotation_advances_epoch_until_recovery_or_cycle_exhaustion
     - tests/unit/test_connection_lifecycle.py::test_listener_peer_without_completed_app_payload_has_bounded_deadline
     - tests/unit/test_stream_peer_rotation.py::test_stream_rotation_counts_completed_candidate_cycles_and_resets_on_outer_recovery

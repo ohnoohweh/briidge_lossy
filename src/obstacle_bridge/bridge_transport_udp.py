@@ -265,13 +265,25 @@ class ProtocolRuntime:
             loop = asyncio.get_running_loop()
             self._tick_task = loop.create_task(self._tick())
     def detach(self):
+        # An asyncio UDP transport can be retired independently of the
+        # periodic liveness tick.  Do not silently drop that edge: otherwise
+        # an already-connected peer continues to report stale RTT readiness
+        # and the outer ChannelMux never starts its recovery lifecycle.
+        was_connected = self._conn_state or self.proto.is_connected()
         if self._tick_task:
             self._tick_task.cancel()
             self._tick_task = None
-        self._send_fn = None
-        self._on_state_change = None
         self._conn_evt.clear()
         self._conn_state = False
+        self._next_probe_due_ns = 0
+        self.proto.last_rtt_ok_ns = 0
+        if was_connected and callable(self._on_state_change):
+            try:
+                self._on_state_change(False)
+            except Exception:
+                pass
+        self._send_fn = None
+        self._on_state_change = None
     async def wait_connected(self, timeout=None):
         if self.proto.is_connected():
             return True
