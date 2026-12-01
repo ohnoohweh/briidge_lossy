@@ -138,6 +138,7 @@ ARC-CMP-001:
     - tests/unit/test_ws_payload_mode.py::test_connect_multi_ws_peer_uses_resolved_candidate_for_uri_and_preflight
     - tests/unit/test_ws_payload_mode.py::test_initial_failed_address_override_advances_before_reconnect
     - tests/unit/test_embeddable_core.py::test_runtime_args_accept_ws_peer_addresses_as_list
+    - tests/unit/test_runtime_option_type_matrix.py::test_runtime_option_type_matrix_covers_ws_address_override_as_list_of_strings
     - tests/unit/test_ws_payload_mode.py::test_listener_uses_advertised_maximum_per_peer_and_configured_fallback
     - tests/unit/test_ws_payload_mode.py::test_connect_tolerates_oversized_peer_frames_for_text_payload_modes
     - tests/unit/test_channel_mux_swift_parity.py::test_swift_ws_runtime_connect_plan_matches_python

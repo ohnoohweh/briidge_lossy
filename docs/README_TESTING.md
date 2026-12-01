@@ -202,6 +202,11 @@ Representative anchors for those areas:
 
 Use Git history for rollout chronology. Keep this document focused on what to run, what each lane proves, and where the active coverage lives.
 
+The cross-product runtime-option type inventory is generated with
+`python scripts/report_runtime_option_type_matrix.py`. It emits separate Swift
+iOS/macOS/Linux and Python macOS/Linux/Windows columns, marking absent or
+type-mismatched options so configuration-shape drift is reviewable.
+
 ### Acceptance criteria for WebSocket bootstrap changes
 
 When a change touches WebSocket proxy discovery, client bootstrap, or same-socket listener behavior, the acceptance bar is:
