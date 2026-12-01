@@ -1860,6 +1860,17 @@ def test_swift_udp_status_reports_inflight_separately_from_buffered_frames() -> 
     assert "maxInFlight: ObstacleBridgeRuntimeConfig.overlayMaxInflight(from: runtimeConfig)" in host_runner
 
 
+def test_swift_runtime_config_keeps_component_log_levels_concrete() -> None:
+    runtime_config = (SHARED_NATIVE_DIR / "ObstacleBridgeRuntimeConfig.swift").read_text(encoding="utf-8")
+    runtime_policy = (CORE_SWIFT_DIR / "ObstacleBridgeRuntimeConfigPolicy.swift").read_text(encoding="utf-8")
+
+    assert 'payload["log_proxy_provider"] = "WARNING"' in runtime_config
+    assert 'schemaItem(key: "log_file", description: "Optional debug log file path; null disables file logging.", defaultValue: NSNull())' in runtime_policy
+    assert 'key: "log_channel_mux"' in runtime_policy
+    assert 'defaultValue: "WARNING"' in runtime_policy
+    assert "private static func loggingLevelValue" in runtime_policy
+
+
 def test_swift_peer_status_includes_direct_tun_throttle_for_single_peer_mode() -> None:
     support = (CORE_SWIFT_DIR / "ObstacleBridgeAdminSnapshotSupport.swift").read_text(encoding="utf-8")
 

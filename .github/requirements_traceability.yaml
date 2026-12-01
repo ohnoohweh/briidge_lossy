@@ -1953,6 +1953,7 @@ REQ-ADM-001:
     - ios/tests/test_macos_swift_host_runner.py::test_macos_host_supervises_logging_worker
     - ios/tests/test_macos_swift_host_runner.py::test_macos_native_peer_worker_uses_private_control_logs_and_interoperates_with_python_listener
     - ios/tests/test_m3_native_sources.py::test_runtime_config_source_exists
+    - ios/tests/test_macos_swift_host_runner.py::test_swift_runtime_config_keeps_component_log_levels_concrete
     - ios/tests/test_m3_native_sources.py::test_ios_native_provider_log_reads_are_bounded_and_tail_chunked
     - ios/tests/test_m3_native_sources.py::test_webadmin_server_source_exists
     - tests/unit/test_admin_web_payloads.py::test_static_file_reads_leave_the_asyncio_loop
@@ -1962,6 +1963,9 @@ REQ-ADM-001:
     # The Linux matrix gives each concurrent case a distinct loopback Admin endpoint and treats a post-close reference-peer poll timeout as expected teardown.
     - tests/integration/test_overlay_e2e.py::test_linux_swift_proxy_logs_follow_collector
     - tests/unit/test_native_log_supervisor.py::test_swift_host_proxy_log_level_configuration
+    - tests/unit/test_runtime_option_type_matrix.py::test_runtime_option_type_matrix_keeps_log_file_nullable_and_component_levels_concrete
+    - tests/unit/test_runtime_option_type_matrix.py::test_python_config_normalizes_missing_and_invalid_component_log_levels
+    - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeRuntimeConfigPolicyTests.swift::normalizesComponentLoggingLevelsToWarning
     - tests/unit/test_native_proxy_supervisor.py::test_native_proxy_child_honors_component_log_level
     - ios/tests/test_macos_swift_host_runner.py::test_macos_host_proxy_component_log_level
     - tests/integration/test_overlay_e2e.py::test_linux_swift_proxy_component_log_level

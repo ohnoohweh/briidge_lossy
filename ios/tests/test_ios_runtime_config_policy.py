@@ -161,7 +161,7 @@ def test_runtime_config_peer_exclusions_are_portable_and_dual_stack(tmp_path: Pa
         "legacy_tcp_peer": "",
         "legacy_log_udp_session": "WARNING",
         "legacy_log_secure_link": "WARNING",
-        "legacy_log_channel_mux": "INFO",
+        "legacy_log_channel_mux": "WARNING",
         "legacy_packetflow_pcap_enabled": False,
-        "legacy_has_json_null": False,
+        "legacy_has_json_null": True,
     }

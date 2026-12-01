@@ -556,7 +556,7 @@ public struct ObstacleBridgeLinuxRuntimeConfiguration: Equatable, Sendable {
         let channelMux = ObstacleBridgeRuntimeConfigPort.groupedSectionPayload("channel_mux", from: root)
         // Match the Python runtime: the ChannelMux component level alone
         // enables high-rate, payload-free diagnostic metadata.
-        let channelMuxLevel = (string(channelMux["log_channel_mux"]) ?? "INFO").uppercased()
+        let channelMuxLevel = (string(channelMux["log_channel_mux"]) ?? "WARNING").uppercased()
         let channelMuxLogLevel: ObstacleBridgeRuntimeDiagnosticLevel
         switch channelMuxLevel {
         case "DEBUG": channelMuxLogLevel = .debug

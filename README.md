@@ -561,6 +561,8 @@ The runtime config surface reserves a `tun_execution` section for helper-backed 
 
 ## Configuration
 
+`debug_logging.log_file` accepts a path or `null`; `null` disables file logging. Component logging settings such as `log_TUN_routing`, `log_admin_web`, `log_channel_mux`, and `log_compress_layer` are independent level settings, not global overrides. They default to `WARNING`, and an absent or invalid persisted value is normalized to that default.
+
 ### Best practice for editing parameters
 
 Prefer WebAdmin for routine parameter editing once the process is reachable. It reduces command-line mistakes, keeps related settings visible in one place, and is the most practical way to review exposure, transport, and security options together before saving them.

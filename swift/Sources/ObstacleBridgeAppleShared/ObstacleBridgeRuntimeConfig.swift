@@ -277,7 +277,7 @@ enum ObstacleBridgeRuntimeConfig {
             ]
         }
         if payload["log_proxy_provider"] == nil {
-            payload["log_proxy_provider"] = NSNull()
+            payload["log_proxy_provider"] = "WARNING"
         }
         if payload["quic_bind"] == nil {
             payload["quic_bind"] = "::"
