@@ -1720,8 +1720,8 @@ def test_swift_udp_overlay_reconnect_uses_rtt_and_securelink_epoch_reset_like_py
     assert "defaultTransportDelayRotationGrace: TimeInterval = 30.0" in overlay_adapter
     assert "let transportDelayRotationGrace: TimeInterval" in overlay_adapter
     host_runner = (APP_NATIVE_DIR / "ObstacleBridgeHostRunner.swift").read_text(encoding="utf-8")
-    assert 'runtimeConfig["channelmux_transport_delay_threshold_ms"]' in host_runner
-    assert 'runtimeConfig["channelmux_transport_delay_rotation_delay_ms"]' in host_runner
+    assert 'ObstacleBridgeRuntimeConfig.intValue(from: runtimeConfig["channelmux_transport_delay_threshold_ms"])' in host_runner
+    assert 'ObstacleBridgeRuntimeConfig.intValue(from: runtimeConfig["channelmux_transport_delay_rotation_delay_ms"])' in host_runner
 
 
 def test_swift_websocket_reconnect_retains_logical_epoch_before_transport_generation() -> None:

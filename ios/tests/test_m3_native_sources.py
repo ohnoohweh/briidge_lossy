@@ -280,8 +280,8 @@ def test_ipserver_packet_tunnel_provider_source_exists() -> None:
     assert 'summary["secure_link_rekey_after_seconds"] = rekeyAfterSeconds' in provider
     assert 'summary["secure_link_retry_backoff_initial_ms"] = retryBackoffInitialMS' in provider
     assert 'summary["secure_link_retry_backoff_max_ms"] = retryBackoffMaxMS' in provider
-    assert 'payload["channelmux_transport_delay_threshold_ms"]' in provider
-    assert 'payload["channelmux_transport_delay_rotation_delay_ms"]' in provider
+    assert 'ObstacleBridgeRuntimeConfig.intValue(from: payload["channelmux_transport_delay_threshold_ms"])' in provider
+    assert 'ObstacleBridgeRuntimeConfig.intValue(from: payload["channelmux_transport_delay_rotation_delay_ms"])' in provider
     assert 'summary["secure_link_recover_after_failure"]' not in provider
     assert 'summary["secure_link_recover_delay_seconds"]' not in provider
     assert "static func peerThrottleSnapshot(peerID: Int, connectionsSnapshot: [String: Any]) -> [String: Any]" in snapshot_support
