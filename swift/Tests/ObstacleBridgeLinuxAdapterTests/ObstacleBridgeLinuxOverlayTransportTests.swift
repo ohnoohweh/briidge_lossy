@@ -1277,17 +1277,14 @@ final class PythonOverlayPeer {
                 ping=first
             assert ping[:6] == b'OBRT\\x01\\x01'
             write(b'OBRT\\x01\\x02'+b'\\0'*8+ping[14:22]+b'\\0'*8)
-            # Let the live runtime install its one receive owner after the
-            # bootstrap PONG.  The data record then proves that owner, rather
-            # than the synchronous bootstrap exchange, owns application RX.
-            import time; time.sleep(0.05)
-            write(b'OBRT\\x01\\x00'+(1).to_bytes(8,'big')+b'python-first')
             while True:
                 request=read()
                 if request[:6] == b'OBRT\\x01\\x02': continue
                 assert request[:6] == b'OBRT\\x01\\x00'
-                write(b'OBRT\\x01\\x02'+b'\\0'*16)
-                write(b'OBRT\\x01\\x00'+(2).to_bytes(8,'big')+b'python:'+request[14:])
+                # The client emits this one-way probe only after publishing
+                # its receive owner.  Reply with peer-initiated data so the
+                # test has no timing sleep or competing request/reply waiter.
+                write(b'OBRT\\x01\\x00'+(1).to_bytes(8,'big')+b'python-first')
                 break
             c.close(); s.close()
             """
