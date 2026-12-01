@@ -716,6 +716,7 @@ REQ-WSP-013:
     - ios/tests/test_m3_native_sources.py::test_runtime_config_source_exists
     - ios/tests/test_m3_native_sources.py::test_websocket_overlay_transport_owner_source_exists
     - tests/unit/test_embeddable_core.py::test_build_runtime_args_preserves_ws_peer_address_list
+    - tests/unit/test_embeddable_core.py::test_runtime_args_accept_ws_peer_addresses_as_list
     - tests/unit/test_swift_ws_transport_owner_source_guards.py::test_swift_ws_owner_uses_literal_endpoint_with_logical_http_and_tls_name
     - tests/unit/test_swift_ws_transport_owner_source_guards.py::test_swift_ws_owner_empty_address_list_preserves_dns_resolution
     - tests/unit/test_swift_ws_transport_owner_source_guards.py::test_swift_ws_owner_reports_synchronous_open_failures_to_core_for_candidate_fallback

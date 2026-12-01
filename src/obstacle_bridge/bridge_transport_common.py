@@ -456,7 +456,10 @@ def _resolve_cli_peer_candidates(
         peer_port = getattr(args, "peer_port", 443)
     port = int(peer_port if peer_port is not None else 443)
     resolve_mode = _peer_resolve_mode(args, resolve_attr)
-    configured_hosts = _split_configured_peer_hosts(str(peer))
+    raw_peer_values = peer if isinstance(peer, (list, tuple)) else [peer]
+    configured_hosts = []
+    for raw_peer in raw_peer_values:
+        configured_hosts.extend(_split_configured_peer_hosts(str(raw_peer)))
     if not configured_hosts:
         return []
     strict_family = len(configured_hosts) == 1

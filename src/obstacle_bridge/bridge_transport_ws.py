@@ -243,9 +243,10 @@ class WebSocketSession(ISession):
         if not _has('--ws-peer-addresses'):
             p.add_argument(
                 '--ws-peer-addresses',
+                nargs='*',
                 default=[],
                 help=(
-                    'Optional comma-separated IPv4/IPv6 connection addresses for the WebSocket peer. '
+                    'Optional ordered IPv4/IPv6 connection addresses for the WebSocket peer. '
                     '--ws-peer remains the HTTP Host and TLS server name; DNS is not used for that host.'
                 ),
             )
@@ -375,7 +376,7 @@ class WebSocketSession(ISession):
         candidate_attr = "ws_peer"
         if self._ws_peer_addresses:
             candidate_args = argparse.Namespace(**vars(self._args))
-            candidate_args.ws_peer_addresses = ",".join(self._ws_peer_addresses)
+            candidate_args.ws_peer_addresses = list(self._ws_peer_addresses)
             candidate_attr = "ws_peer_addresses"
         self._peer_candidates: List[Tuple[str, int, int]] = _resolve_cli_peer_candidates(
             candidate_args,

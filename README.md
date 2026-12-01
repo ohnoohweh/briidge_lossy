@@ -284,9 +284,10 @@ Solution with an ObstacleBridge WebSocket bridge:
 must be an IPv4 or IPv6 literal. ObstacleBridge tries those addresses directly
 without resolving `ws_peer`, while retaining `ws_peer` as the WebSocket URL host,
 HTTP `Host`, TLS SNI name, and certificate-verification name. The equivalent CLI
-form is `--ws-peer-addresses 203.0.113.20,2001:db8::20`. If the field is omitted,
-an empty list, or an empty string, ObstacleBridge resolves `ws_peer` through DNS
-exactly as before.
+form is `--ws-peer-addresses 203.0.113.20 2001:db8::20`; Python and the native
+iOS/macOS runtime use the same `list[str]` configuration shape. If the field is
+omitted or an empty list, ObstacleBridge resolves `ws_peer` through DNS exactly
+as before. Comma-delimited legacy input is normalized to the same list shape.
 
 Then use WebAdmin to add an `own_servers` entry that recreates the local WireGuard or UDP OpenVPN endpoint, for example:
 
