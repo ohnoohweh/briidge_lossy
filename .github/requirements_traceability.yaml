@@ -1907,6 +1907,8 @@ REQ-ADM-001:
     - tests/unit/test_channel_mux_swift_parity.py::test_swift_securelink_nonce_parity
     - tests/unit/test_runtime_metrics.py::test_linux_local_runtime_metrics_smoke_lifecycle
     - tests/unit/test_managed_logging_worker.py::test_peer_child_logs_follow_collector_replacement
+    # The peer child inherits an explicitly selected parent component level;
+    # missing component settings remain WARNING rather than root-log fallbacks.
     - tests/unit/test_peer_stack_worker.py::test_peer_worker_inherits_stderr_without_managed_collector
     - tests/unit/test_admin_worker.py::test_python_admin_worker_serves_runner_config_and_authenticates
     - tests/unit/test_admin_worker.py::test_python_admin_worker_updates_runner_and_serves_concurrent_requests

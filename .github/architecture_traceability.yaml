@@ -1012,6 +1012,8 @@ ARC-CMP-005:
     - tests/unit/test_build_info.py::test_python_preview_workflow_stamps_and_probes_the_extracted_artifact
     - tests/unit/test_build_info.py::test_synology_preview_workflow_probes_the_extracted_payload
     - tests/unit/test_managed_logging_worker.py::test_peer_child_logs_follow_collector_replacement
+    # Peer-worker stderr coverage explicitly supplies the parent runner level;
+    # normal component-level defaults remain WARNING.
     - tests/unit/test_peer_stack_worker.py::test_peer_worker_inherits_stderr_without_managed_collector
     - tests/unit/test_admin_worker.py::test_python_admin_worker_serves_runner_config_and_authenticates
     - tests/unit/test_admin_worker.py::test_python_admin_worker_updates_runner_and_serves_concurrent_requests

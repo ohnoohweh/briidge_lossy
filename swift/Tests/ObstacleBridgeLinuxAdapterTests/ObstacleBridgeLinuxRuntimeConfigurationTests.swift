@@ -28,7 +28,7 @@ struct ObstacleBridgeLinuxRuntimeConfigurationTests {
             data: try JSONSerialization.data(withJSONObject: base)
         )
         #expect(!disabled.debugLoggingEnabled)
-        #expect(disabled.channelMuxLogLevel == .info)
+        #expect(disabled.channelMuxLogLevel == .warning)
 
         var enabled = base
         enabled["channel_mux"] = ["log_channel_mux": "DEBUG"]
