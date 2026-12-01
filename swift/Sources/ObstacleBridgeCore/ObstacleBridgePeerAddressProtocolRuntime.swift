@@ -17,6 +17,15 @@ public final class ObstacleBridgePeerAddressProtocolRuntime {
     private(set) var observedPublicPort: Int?
     private var requestSent = false
 
+    /// Stream bootstrap must finish this lower-transport exchange before an
+    /// outer authenticated delivery-fence probe is started.  A peer may
+    /// publish protected ChannelMux traffic as soon as SecureLink completes;
+    /// overlapping that traffic with the raw address reply makes a stream
+    /// request/reply owner associate the reply with the wrong control frame.
+    var clientDiscoveryComplete: Bool {
+        !clientMode || (requestSent && observedPublicPort != nil)
+    }
+
     public init(clientMode: Bool) {
         self.clientMode = clientMode
     }
@@ -47,7 +56,16 @@ public final class ObstacleBridgePeerAddressProtocolRuntime {
         let frameType = payload[5]
         let family = payload[6]
         let body = Data(payload.dropFirst(Self.headerSize))
-        if frameType == Self.typeRequest, family == 0, body.isEmpty, !clientMode {
+        if frameType == Self.typeRequest, family == 0, body.isEmpty {
+            // Peer-address discovery is a lower-layer control exchange.  A
+            // connected Python WebSocket peer can legitimately issue this
+            // request in either role while it establishes its own endpoint
+            // snapshot.  Never let that record fall through into the outer
+            // delivery fence (and then ChannelMux) merely because this local
+            // endpoint is also configured as a client.  When this adapter
+            // has an observed remote endpoint, answer it; otherwise consume
+            // the request as a best-effort query rather than misclassifying
+            // it as protected application traffic.
             guard let host = observedPeerHost,
                   let port = observedPeerPort,
                   (1...65535).contains(port),
