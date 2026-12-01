@@ -16,4 +16,6 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
+      - name: Install runtime schema dependencies
+        run: python -m pip install -e .[test]
       - run: python scripts/check_runtime_option_type_matrix.py

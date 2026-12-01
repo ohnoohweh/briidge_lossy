@@ -87,7 +87,7 @@ def test_load_grouped_runtime_config_preserves_saved_transport_fields(tmp_path: 
     assert config["TUN_routing"]["excluded_routes6"] == ["::1/128"]
     assert config["TUN_routing"]["dns_servers"] == ["1.1.1.1"]
     assert config["TUN_routing"]["mtu"] == 1600
-    assert config["TUN_routing"]["log_TUN_routing"] == "CRITICAL"
+    assert config["TUN_routing"]["log_TUN_routing"] == "WARNING"
     assert "log_file" in config["debug_logging"]
     assert config["telemetry_client"] == {
         "telemetry_enabled": False,
