@@ -1865,7 +1865,10 @@ def test_swift_runtime_config_keeps_component_log_levels_concrete() -> None:
     runtime_policy = (CORE_SWIFT_DIR / "ObstacleBridgeRuntimeConfigPolicy.swift").read_text(encoding="utf-8")
 
     assert 'payload["log_proxy_provider"] = "WARNING"' in runtime_config
+    assert 'payload["proxy_provider_worker_native_executable"] = NSNull()' in runtime_config
     assert 'schemaItem(key: "log_file", description: "Optional debug log file path; null disables file logging.", defaultValue: NSNull())' in runtime_policy
+    assert 'schemaItem(key: "ws_peer", description: "Optional remote WebSocket peer host", defaultValue: NSNull())' in runtime_policy
+    assert 'schemaItem(key: "proxy_provider_worker_native_executable", description: "Optional private native proxy worker executable.", defaultValue: NSNull())' in runtime_policy
     assert 'key: "log_channel_mux"' in runtime_policy
     assert 'defaultValue: "WARNING"' in runtime_policy
     assert "private static func loggingLevelValue" in runtime_policy

@@ -245,6 +245,9 @@ enum ObstacleBridgeRuntimeConfig {
         if payload["proxy_provider_enabled"] == nil {
             payload["proxy_provider_enabled"] = false
         }
+        if payload["proxy_provider_worker_native_executable"] == nil {
+            payload["proxy_provider_worker_native_executable"] = NSNull()
+        }
         if payload["proxy_provider_bind"] == nil {
             payload["proxy_provider_bind"] = "127.0.0.1"
         }

@@ -55,6 +55,13 @@ def test_runtime_option_type_matrix_keeps_log_file_nullable_and_component_levels
         assert matrix[key] == ("string",) * 6
 
 
+def test_runtime_option_type_matrix_keeps_optional_peer_and_native_worker_path_nullable() -> None:
+    matrix = {key: values for key, values, _ in rows()}
+
+    for key in ("ws_peer", "proxy_provider_worker_native_executable"):
+        assert matrix[key] == ("string|null",) * 6
+
+
 def test_python_config_normalizes_missing_and_invalid_component_log_levels(tmp_path) -> None:
     config_path = tmp_path / "runtime.json"
     config_path.write_text(json.dumps({

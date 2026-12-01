@@ -3,6 +3,23 @@ import Testing
 @testable import ObstacleBridgeCore
 
 struct ObstacleBridgeRuntimeConfigPolicyTests {
+    @Test func keepsWebSocketPeerAndNativeWorkerPathOptional() throws {
+        let schema = ObstacleBridgeRuntimeConfigPort.schemaSnapshot()
+        let ws = try #require(schema["ws_session"] as? [[String: Any]])
+        let proxy = try #require(schema["proxy_provider"] as? [[String: Any]])
+        let wsDefaults = Dictionary(uniqueKeysWithValues: ws.compactMap { row -> (String, Any)? in
+            guard let key = row["key"] as? String else { return nil }
+            return (key, row["default"] ?? NSNull())
+        })
+        let proxyDefaults = Dictionary(uniqueKeysWithValues: proxy.compactMap { row -> (String, Any)? in
+            guard let key = row["key"] as? String else { return nil }
+            return (key, row["default"] ?? NSNull())
+        })
+
+        #expect(wsDefaults["ws_peer"] is NSNull)
+        #expect(proxyDefaults["proxy_provider_worker_native_executable"] is NSNull)
+    }
+
     @Test func normalizesComponentLoggingLevelsToWarning() throws {
         let defaults = ObstacleBridgeRuntimeConfigPort.flatten([:])
         let invalid = ObstacleBridgeRuntimeConfigPort.flatten([

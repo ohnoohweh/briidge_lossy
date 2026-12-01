@@ -301,7 +301,10 @@ def test_ipserver_packet_tunnel_provider_source_exists() -> None:
     assert 'payload["log_proxy_provider"] = "WARNING"' in runtime_config
     assert 'key == "log_file" ? value' in runtime_policy
     assert "private static func loggingLevelValue" in runtime_policy
-    for key in ("ws_bind", "ws_own_port", "ws_path", "ws_peer_addresses", "tun_execution_mode", "tun_helper_backend", "tun_helper_apply_network", "proxy_provider_enabled", "proxy_provider_http_port", "proxy_provider_socks5_port", "secure_link_rekey_after_frames", "secure_link_rekey_after_seconds", "secure_link_retry_backoff_initial_ms", "secure_link_retry_backoff_max_ms", "proxy_provider_egress", "log_proxy_provider", "log_admin_web", "log_compress_layer", "log_TUN_routing", "mux_tcp_bp_threshold", "channelmux_transport_delay_threshold_ms", "channelmux_transport_delay_rotation_delay_ms", "max_inflight"):
+    assert 'payload["proxy_provider_worker_native_executable"] = NSNull()' in runtime_config
+    assert 'schemaItem(key: "ws_peer", description: "Optional remote WebSocket peer host", defaultValue: NSNull())' in runtime_policy
+    assert 'schemaItem(key: "proxy_provider_worker_native_executable", description: "Optional private native proxy worker executable.", defaultValue: NSNull())' in runtime_policy
+    for key in ("ws_bind", "ws_own_port", "ws_path", "ws_peer", "ws_peer_addresses", "tun_execution_mode", "tun_helper_backend", "tun_helper_apply_network", "proxy_provider_enabled", "proxy_provider_http_port", "proxy_provider_socks5_port", "proxy_provider_worker_native_executable", "secure_link_rekey_after_frames", "secure_link_rekey_after_seconds", "secure_link_retry_backoff_initial_ms", "secure_link_retry_backoff_max_ms", "proxy_provider_egress", "log_proxy_provider", "log_admin_web", "log_compress_layer", "log_TUN_routing", "mux_tcp_bp_threshold", "channelmux_transport_delay_threshold_ms", "channelmux_transport_delay_rotation_delay_ms", "max_inflight"):
         assert f'schemaItem(key: "{key}"' in runtime_policy
     assert '"tun_execution"' in runtime_policy
     assert "static let tunExecutionCompatibilityAliasKeys" in runtime_policy

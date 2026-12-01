@@ -1964,7 +1964,9 @@ REQ-ADM-001:
     - tests/integration/test_overlay_e2e.py::test_linux_swift_proxy_logs_follow_collector
     - tests/unit/test_native_log_supervisor.py::test_swift_host_proxy_log_level_configuration
     - tests/unit/test_runtime_option_type_matrix.py::test_runtime_option_type_matrix_keeps_log_file_nullable_and_component_levels_concrete
+    - tests/unit/test_runtime_option_type_matrix.py::test_runtime_option_type_matrix_keeps_optional_peer_and_native_worker_path_nullable
     - tests/unit/test_runtime_option_type_matrix.py::test_python_config_normalizes_missing_and_invalid_component_log_levels
+    - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeRuntimeConfigPolicyTests.swift::keepsWebSocketPeerAndNativeWorkerPathOptional
     - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeRuntimeConfigPolicyTests.swift::normalizesComponentLoggingLevelsToWarning
     - tests/unit/test_native_proxy_supervisor.py::test_native_proxy_child_honors_component_log_level
     - ios/tests/test_macos_swift_host_runner.py::test_macos_host_proxy_component_log_level
