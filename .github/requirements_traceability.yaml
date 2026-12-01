@@ -343,6 +343,7 @@ REQ-MUX-005:
 REQ-MUX-011:
   unit_tests:
     - tests/unit/test_channel_mux_listener_mode.py::test_transport_delay_controls_default_and_configure_channelmux
+    - tests/unit/test_runtime_option_type_matrix.py::test_runtime_option_type_matrix_uses_whole_units_for_channelmux_timeouts
     - tests/unit/test_channel_mux_listener_mode.py::test_sustained_transport_delay_requests_one_connection_rotation
     - tests/unit/test_channel_mux_listener_mode.py::test_rejected_rotation_does_not_latch_channelmux_epoch
     - tests/unit/test_channel_mux_listener_mode.py::test_rejected_disconnected_rotation_retries_after_grace

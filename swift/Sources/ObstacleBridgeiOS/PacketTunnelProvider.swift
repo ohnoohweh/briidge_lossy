@@ -1487,8 +1487,9 @@ class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                 ),
                 // OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_ios_strict_concurrency_build_requires_zero_diagnostics
                 deliveryFenceEnabled: settings.transport != "myudp",
-                transportDelayRotationThresholdMS: ObstacleBridgeRuntimeConfig.doubleValue(from: payload["channelmux_transport_delay_threshold_ms"]) ?? 5000.0,
-                transportDelayRotationGrace: (ObstacleBridgeRuntimeConfig.doubleValue(from: payload["channelmux_transport_delay_rotation_delay_ms"]) ?? 30000.0) / 1000.0,
+                // OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_ios_strict_concurrency_build_requires_zero_diagnostics
+                transportDelayRotationThresholdMS: Double(ObstacleBridgeRuntimeConfig.intValue(from: payload["channelmux_transport_delay_threshold_ms"]) ?? 5000),
+                transportDelayRotationGrace: Double(ObstacleBridgeRuntimeConfig.intValue(from: payload["channelmux_transport_delay_rotation_delay_ms"]) ?? 30000) / 1000.0,
                 diagnosticSink: { [weak self] level, event, fields in
                     self?.recordNativeRuntimeDiagnostic(level: level, event: event, fields: fields)
                 }

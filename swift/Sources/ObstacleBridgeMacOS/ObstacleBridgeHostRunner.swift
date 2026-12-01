@@ -3116,8 +3116,9 @@ final class ObstacleBridgeHostRunner: @unchecked Sendable {
                 ),
                 // OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_macos_build_enables_complete_strict_concurrency_for_every_swiftc_product
                 deliveryFenceEnabled: settings.transport != "myudp",
-                transportDelayRotationThresholdMS: ObstacleBridgeRuntimeConfig.doubleValue(from: runtimeConfig["channelmux_transport_delay_threshold_ms"]) ?? 5000.0,
-                transportDelayRotationGrace: (ObstacleBridgeRuntimeConfig.doubleValue(from: runtimeConfig["channelmux_transport_delay_rotation_delay_ms"]) ?? 30000.0) / 1000.0,
+                // OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_macos_build_enables_complete_strict_concurrency_for_every_swiftc_product
+                transportDelayRotationThresholdMS: Double(ObstacleBridgeRuntimeConfig.intValue(from: runtimeConfig["channelmux_transport_delay_threshold_ms"]) ?? 5000),
+                transportDelayRotationGrace: Double(ObstacleBridgeRuntimeConfig.intValue(from: runtimeConfig["channelmux_transport_delay_rotation_delay_ms"]) ?? 30000) / 1000.0,
                 diagnosticSink: { [weak self] level, event, _ in
                     self?.recordOperationalLog(event: event, level: level.name, levelNumber: level.rawValue)
                 }

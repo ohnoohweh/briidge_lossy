@@ -14,3 +14,16 @@ def test_runtime_option_type_matrix_marks_absent_or_differing_options() -> None:
             assert len(set(values)) == 1
         else:
             assert "—" in values or len(set(values)) > 1
+
+
+def test_runtime_option_type_matrix_uses_whole_units_for_channelmux_timeouts() -> None:
+    matrix = {key: values for key, values, _ in rows()}
+
+    for key in (
+        "channelmux_transport_delay_threshold_ms",
+        "channelmux_transport_delay_rotation_delay_ms",
+        "mux_tcp_connect_timeout_s",
+        "mux_tcp_read_timeout_s",
+        "mux_tcp_send_timeout_s",
+    ):
+        assert matrix[key] == ("int",) * 6

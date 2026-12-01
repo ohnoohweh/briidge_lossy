@@ -31,8 +31,18 @@ def test_mux_tcp_read_and_send_timeouts_default_to_disabled() -> None:
     ChannelMux.register_cli(parser)
 
     defaults = parser.parse_args([])
-    assert defaults.mux_tcp_read_timeout_s == 0.0
-    assert defaults.mux_tcp_send_timeout_s == 0.0
+    assert defaults.mux_tcp_connect_timeout_s == 60
+    assert defaults.mux_tcp_read_timeout_s == 0
+    assert defaults.mux_tcp_send_timeout_s == 0
+
+    configured = parser.parse_args([
+        "--mux-tcp-connect-timeout-s", "15",
+        "--mux-tcp-read-timeout-s", "10",
+        "--mux-tcp-send-timeout-s", "5",
+    ])
+    assert (configured.mux_tcp_connect_timeout_s, configured.mux_tcp_read_timeout_s, configured.mux_tcp_send_timeout_s) == (15, 10, 5)
+    with pytest.raises(SystemExit):
+        parser.parse_args(["--mux-tcp-read-timeout-s", "0.5"])
 
 
 async def _rotate_client_socket() -> tuple[bool, bool, tuple, tuple]:

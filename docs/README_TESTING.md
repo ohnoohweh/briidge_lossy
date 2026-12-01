@@ -205,7 +205,9 @@ Use Git history for rollout chronology. Keep this document focused on what to ru
 The cross-product runtime-option type inventory is generated with
 `python scripts/report_runtime_option_type_matrix.py`. It emits separate Swift
 iOS/macOS/Linux and Python macOS/Linux/Windows columns, marking absent or
-type-mismatched options so configuration-shape drift is reviewable.
+type-mismatched options so configuration-shape drift is reviewable. The report
+also pins ChannelMux delay values as whole milliseconds and TCP timeout values
+as whole seconds across every product.
 
 ### Acceptance criteria for WebSocket bootstrap changes
 

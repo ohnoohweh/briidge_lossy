@@ -92,8 +92,8 @@ def test_swift_sustained_transport_delay_rotation_matches_python_channelmux_poli
         )
     ]
 
-    assert "DEFAULT_TRANSPORT_DELAY_THRESHOLD_MS: float = 5_000.0" in python_mux
-    assert "DEFAULT_TRANSPORT_DELAY_ROTATION_DELAY_MS: float = 30_000.0" in python_mux
+    assert "DEFAULT_TRANSPORT_DELAY_THRESHOLD_MS: int = 5_000" in python_mux
+    assert "DEFAULT_TRANSPORT_DELAY_ROTATION_DELAY_MS: int = 30_000" in python_mux
     assert "--channelmux-transport-delay-threshold-ms" in python_mux
     assert "--channelmux-transport-delay-rotation-delay-ms" in python_mux
     assert 'request_connection_rotation("channelmux_transport_delay")' in python_mux
