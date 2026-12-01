@@ -963,6 +963,9 @@ ARC-CMP-004:
 ARC-CMP-005:
   # Native collector coverage includes bounded cold-process readiness retries
   # for the public UDP query probe on macOS CI hardware.
+  # A collector replacement commits the new generation and restart count in
+  # one locked status transition; Admin audit fixtures request INFO explicitly
+  # because ordinary component defaults remain WARNING.
   # Keep-open Linux Swift proxy peers also tolerate their intended accept-poll
   # turns and close-induced accept EBADF while the foreground graph changes.
   # The WebAdmin configuration renderer preserves UDP logging endpoints as

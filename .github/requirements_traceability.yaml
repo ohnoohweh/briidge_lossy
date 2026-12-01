@@ -1839,6 +1839,9 @@ REQ-ADM-001:
   # Linux-native myUDP moves post-authenticated receive to nonblocking socket
   # readiness plus a separately scheduled Core timer, so idle `recv` waits do
   # not remain in the runtime receive owner or its work metrics.
+  # A successful desktop collector replacement commits its generation and
+  # restart counter under one state lock; its status can never expose the new
+  # running generation before the corresponding restart count.
   # TCP/WebSocket use post-bootstrap readiness plus incremental framing, while
   # TLS-WebSocket and QUIC surface NIO callbacks; no path blocks for missing bytes.
   # an update-bound password-confirmed configuration write and

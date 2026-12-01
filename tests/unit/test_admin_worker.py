@@ -432,8 +432,10 @@ def test_admin_child_queries_python_logging_child(monkeypatch):
     runner = _runner()
     runner.args.log_worker = "python"
     runner.args.log_file = None
+    runner.args.log_admin_web = "INFO"
     runner.args.proxy_provider_auth = {"mode": "basic", "username": "user", "token": "config-token-must-not-be-logged"}
     monkeypatch.setattr(logging.getLogger(), "level", logging.INFO)
+    monkeypatch.setattr(logging.getLogger("admin_web"), "level", logging.INFO)
     with activate_managed_logging(runner.args) as logs:
         logs.handler.emit(logging.LogRecord("admin.ipc.test", logging.WARNING, __file__, 1, "child query marker", (), None))
 
