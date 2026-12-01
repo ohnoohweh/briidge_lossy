@@ -719,6 +719,8 @@ REQ-WSP-013:
     - tests/unit/test_embeddable_core.py::test_build_runtime_args_preserves_ws_peer_address_list
     - tests/unit/test_embeddable_core.py::test_runtime_args_accept_ws_peer_addresses_as_list
     - tests/unit/test_runtime_option_type_matrix.py::test_runtime_option_type_matrix_covers_ws_address_override_as_list_of_strings
+    - tests/unit/test_runtime_option_type_matrix_guard.py::test_runtime_option_type_matrix_guard_accepts_the_current_common_matrix
+    - tests/unit/test_runtime_option_type_matrix_guard.py::test_runtime_option_type_matrix_guard_rejects_type_mismatch_without_failing_existing_missing_options
     - tests/unit/test_swift_ws_transport_owner_source_guards.py::test_swift_ws_owner_uses_literal_endpoint_with_logical_http_and_tls_name
     - tests/unit/test_swift_ws_transport_owner_source_guards.py::test_swift_ws_owner_empty_address_list_preserves_dns_resolution
     - tests/unit/test_swift_ws_transport_owner_source_guards.py::test_swift_ws_owner_reports_synchronous_open_failures_to_core_for_candidate_fallback
@@ -1965,6 +1967,8 @@ REQ-ADM-001:
     - tests/unit/test_native_log_supervisor.py::test_swift_host_proxy_log_level_configuration
     - tests/unit/test_runtime_option_type_matrix.py::test_runtime_option_type_matrix_keeps_log_file_nullable_and_component_levels_concrete
     - tests/unit/test_runtime_option_type_matrix.py::test_runtime_option_type_matrix_keeps_optional_peer_and_native_worker_path_nullable
+    - tests/unit/test_runtime_option_type_matrix_guard.py::test_runtime_option_type_matrix_guard_accepts_the_current_common_matrix
+    - tests/unit/test_runtime_option_type_matrix_guard.py::test_runtime_option_type_matrix_guard_rejects_type_mismatch_without_failing_existing_missing_options
     - tests/unit/test_runtime_option_type_matrix.py::test_python_config_normalizes_missing_and_invalid_component_log_levels
     - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeRuntimeConfigPolicyTests.swift::keepsWebSocketPeerAndNativeWorkerPathOptional
     - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeRuntimeConfigPolicyTests.swift::normalizesComponentLoggingLevelsToWarning

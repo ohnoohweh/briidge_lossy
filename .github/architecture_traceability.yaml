@@ -307,6 +307,8 @@ ARC-CMP-003:
     - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeRuntimeConfigPolicyTests.swift::keepsWebSocketPeerAndNativeWorkerPathOptional
     - tests/unit/test_runtime_option_type_matrix.py::test_runtime_option_type_matrix_keeps_log_file_nullable_and_component_levels_concrete
     - tests/unit/test_runtime_option_type_matrix.py::test_runtime_option_type_matrix_keeps_optional_peer_and_native_worker_path_nullable
+    - tests/unit/test_runtime_option_type_matrix_guard.py::test_runtime_option_type_matrix_guard_accepts_the_current_common_matrix
+    - tests/unit/test_runtime_option_type_matrix_guard.py::test_runtime_option_type_matrix_guard_rejects_type_mismatch_without_failing_existing_missing_options
     - tests/unit/test_runtime_option_type_matrix.py::test_python_config_normalizes_missing_and_invalid_component_log_levels
     - tests/unit/test_swift_layer_readiness_parity.py::test_swift_udp_candidate_fallback_uses_the_shared_30_second_receive_idle_timeout
     - tests/unit/test_peer_stack_worker.py::test_peer_worker_rejects_remote_tun_before_install_or_hooks

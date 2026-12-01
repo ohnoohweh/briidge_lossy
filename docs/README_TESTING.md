@@ -208,7 +208,7 @@ iOS/macOS/Linux and Python macOS/Linux/Windows columns, marking absent or
 type-mismatched options so configuration-shape drift is reviewable. The report
 also pins ChannelMux delay values as whole milliseconds and TCP timeout values
 as whole seconds across every product. It also pins `log_file` as
-`string|null`, including `ws_peer` and `proxy_provider_worker_native_executable`, and every component-level `log_*` setting as a concrete string;
+`string|null`, including `ws_peer` and `proxy_provider_worker_native_executable`, and every component-level `log_*` setting as a concrete string. `check_runtime_option_type_matrix.py` fails CI and local hooks when a published option has a type mismatch across products;
 the Python and shared Swift policy tests verify missing, blank, and invalid
 component levels normalize to `WARNING`.
 
