@@ -1286,6 +1286,13 @@ final class PythonOverlayPeer {
                 # test has no timing sleep or competing request/reply waiter.
                 write(b'OBRT\\x01\\x00'+(1).to_bytes(8,'big')+b'python-first')
                 break
+            # Keep the lower stream open until the test stops its runtime.
+            # Closing immediately can retire and replace the owner before the
+            # test samples the frame it just received.
+            try:
+                while True: read()
+            except RuntimeError:
+                pass
             c.close(); s.close()
             """
         }
