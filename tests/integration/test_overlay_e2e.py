@@ -5606,6 +5606,7 @@ def run_case_ws_tcp_stream_survives_reconnect(
     log_dir: Path,
     *,
     runtime_mode: str = 'python-python',
+    case_index: int = 660,
     secure_link: bool = False,
     lower_transport_name: str = 'WebSocket',
     lower_server_args: Optional[Sequence[str]] = None,
@@ -5619,7 +5620,6 @@ def run_case_ws_tcp_stream_survives_reconnect(
     therefore must not close the ChannelMux TCP channel or lose either
     direction's ordered bytes.
     """
-    case_index = 660
     base_case = CASES['case13_overlay_ws_ipv4_single_peer_concurrent_tcp_channels']
     if lower_server_args is None:
         lower_server_args = ['--ws-reconnect-grace', '5']
@@ -5788,6 +5788,7 @@ def run_case_myudp_tcp_stream_survives_reconnect(
     log_dir: Path,
     *,
     runtime_mode: str = 'python-python',
+    case_index: int = 660,
 ) -> None:
     """A myUDP lower reconnect must preserve the established TCP service stream.
 
@@ -5818,6 +5819,7 @@ def run_case_myudp_tcp_stream_survives_reconnect(
         run_case_ws_tcp_stream_survives_reconnect(
             log_dir,
             runtime_mode=runtime_mode,
+            case_index=case_index,
             secure_link=True,
             lower_transport_name='myUDP',
             lower_server_args=server_myudp_args,
@@ -9614,11 +9616,28 @@ def test_overlay_e2e_ws_secure_tcp_stream_resumes_unconfirmed_random_bytes(tmp_p
 
 @pytest.mark.integration
 @pytest.mark.slow
+@pytest.mark.parametrize(
+    "runtime_mode",
+    [
+        pytest.param("python-python", id="python-client"),
+        pytest.param("python-server-swift-client", id="swift-client"),
+    ],
+)
 def test_overlay_e2e_myudp_secure_tcp_stream_resumes_unconfirmed_random_bytes(
+    runtime_mode: str,
     tmp_path: Path,
 ) -> None:
-    """A myUDP reconnect retains one TCP service stream and exact pending bytes."""
-    run_case_myudp_tcp_stream_survives_reconnect(tmp_path)
+    """Python listener and Python/Swift peers retain TCP bytes through myUDP recovery."""
+    if runtime_mode == "python-server-swift-client":
+        _require_macos_swift_host_runner()
+    # Each parameter owns separate Admin ports: Network.framework does not
+    # reuse a just-closed listener port while the preceding Python case is in
+    # TIME_WAIT.
+    run_case_myudp_tcp_stream_survives_reconnect(
+        tmp_path,
+        runtime_mode=runtime_mode,
+        case_index=660 if runtime_mode == "python-python" else 664,
+    )
 
 
 @pytest.mark.integration

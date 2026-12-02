@@ -761,7 +761,7 @@ public final class ObstacleBridgeLinuxConfiguredRuntime {
                         rekeyAfterFrames: configuration.secureLinkRekeyAfterFrames,
                         rekeyAfterSeconds: configuration.secureLinkRekeyAfterSeconds,
                         // OBSTACLEBRIDGE-CONCURRENCY: serial; test=ObstacleBridgeCryptoTests
-                        deliveryFenceEnabled: configuration.transport != .myudp,
+                        deliveryFenceEnabled: true,
                         diagnosticSink: { [weak self] level, event, fields in
                             self?.recordCoreDiagnostic(level, event: event, fields: fields)
                         }
@@ -770,7 +770,7 @@ public final class ObstacleBridgeLinuxConfiguredRuntime {
                     adapter = ObstacleBridgeOverlayLayerTransportAdapter(
                         cleartext: true,
                         // OBSTACLEBRIDGE-CONCURRENCY: serial; test=ObstacleBridgeCryptoTests
-                        deliveryFenceEnabled: configuration.transport != .myudp
+                        deliveryFenceEnabled: true
                     )
                 }
                 session = ObstacleBridgeLinuxConfiguredSession(lower: lower, lowerSession: lowerSession, overlayAdapter: adapter, transport: configuration.transport)

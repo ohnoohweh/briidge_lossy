@@ -386,6 +386,19 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
         refreshOuterLifecycle(secureLinkStatus: secureLinkAdapter?.statusSnapshot())
     }
 
+    /// Begin a fresh authenticated epoch without withdrawing the lower
+    /// transport. myUDP keeps its reliable sequence space and source endpoint
+    /// across an administrative reconnect, so resetting the socket/Core epoch
+    /// here would make a Python listener see a different peer and retire its
+    /// active ChannelMux service channels.
+    public func refreshAuthenticatedEpoch() {
+        peerAddressRuntime?.handleTransportDisconnected()
+        secureLinkAdapter?.handleTransportDisconnected()
+        deliveryFenceRuntime.lowerDisconnected()
+        deliveryFenceSecureLinkSessionID = nil
+        refreshOuterLifecycle(secureLinkStatus: secureLinkAdapter?.statusSnapshot())
+    }
+
     /// Native owners publish this beside their transport snapshot.  It counts
     /// lower-layer state loss only; SecureLink rekeys never call it.
     func transportDisconnectCount() -> UInt64 { transportDisconnectTotal }
@@ -570,8 +583,14 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
             deliveryFenceSecureLinkSessionID = secureSessionID
             deliveryFenceRuntime.lowerDisconnected()
         }
+        // Address discovery is auxiliary metadata, not an admission gate.
+        // A Python listener with an outer delivery fence waits for this
+        // authenticated PING before it can process normal application flow;
+        // waiting for its address reply here creates a circular dependency
+        // for Swift/iOS peer clients. Send both controls in their appropriate
+        // layers: the address request remains raw while the fence probe is
+        // protected below the ChannelMux boundary.
         var frames = peerAddressRuntime?.handleTransportConnected() ?? []
-        guard peerAddressRuntime?.clientDiscoveryComplete ?? true else { return frames }
         if deliveryFenceEnabled && !deliveryFenceRuntime.isConnected {
             frames.append(contentsOf: protectFenceRecords(
                 deliveryFenceRuntime.lowerReady(nowNanoseconds: DispatchTime.now().uptimeNanoseconds)

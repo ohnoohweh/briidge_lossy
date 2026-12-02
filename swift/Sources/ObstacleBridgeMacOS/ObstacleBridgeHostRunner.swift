@@ -2987,6 +2987,31 @@ final class ObstacleBridgeHostRunner: @unchecked Sendable {
     }
 
     private func requestReconnect() -> [String: Any] {
+        // myUDP owns a stable reliable sequence space. Rebuilding the whole
+        // runtime would stop ChannelMux TCP owners and close client sockets.
+        if (Self.stringValue(from: runtimeConfig["overlay_transport"]) ?? "myudp").lowercased() == "myudp",
+           let owner = sharedUdpOverlayTransportOwner {
+            let result = owner.requestTransportReconnect()
+            guard result["ok"] as? Bool == true else {
+                return [
+                    "ok": false,
+                    "error": result["reason"] as? String ?? "transport_not_running",
+                    "reconnect_requested": false,
+                    "control_actions": controlActionSnapshot(),
+                ]
+            }
+            let controlActions = recordReconnectControlAction()
+            return [
+                "ok": true,
+                "reconnect_requested": true,
+                "reconnect_supported": true,
+                "restart_embedded": false,
+                "reconnect_mode": "transport_epoch",
+                "preserved_service_channels": true,
+                "control_actions": controlActions,
+                "bootstrap_state": bootstrapState,
+            ]
+        }
         do {
             try reloadRuntimeStateForControlAction()
         } catch {
@@ -3115,7 +3140,10 @@ final class ObstacleBridgeHostRunner: @unchecked Sendable {
                     clientMode: settings.peerHost != nil
                 ),
                 // OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_macos_build_enables_complete_strict_concurrency_for_every_swiftc_product
-                deliveryFenceEnabled: settings.transport != "myudp",
+                // myUDP retains its reliable sequence space across a lower
+                // interruption. Match Python by fencing its plaintext
+                // ChannelMux stream above SecureLink as well.
+                deliveryFenceEnabled: true,
                 // OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_macos_build_enables_complete_strict_concurrency_for_every_swiftc_product
                 transportDelayRotationThresholdMS: Double(ObstacleBridgeRuntimeConfig.intValue(from: runtimeConfig["channelmux_transport_delay_threshold_ms"]) ?? 5000),
                 transportDelayRotationGrace: Double(ObstacleBridgeRuntimeConfig.intValue(from: runtimeConfig["channelmux_transport_delay_rotation_delay_ms"]) ?? 30000) / 1000.0,

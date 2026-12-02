@@ -530,6 +530,28 @@ final class ObstacleBridgeUdpOverlayTransportOwner: @unchecked Sendable {
         }
     }
 
+    /// Refresh only the authenticated myUDP epoch. ChannelMux service owners,
+    /// local TCP connections, the UDP source socket, and myUDP's reliable
+    /// sequence space remain live while the delivery fence replays unconfirmed
+    /// plaintext after the replacement SecureLink epoch is ready.
+    func requestTransportReconnect() -> [String: Any] {
+        withOwnerQueue {
+            guard started, currentPeerAddress != nil, let adapter = overlayLayerTransportAdapter else {
+                return ["ok": false, "reason": "transport_not_running"]
+            }
+            adapter.refreshAuthenticatedEpoch()
+            secureLinkHandshakePrimed = false
+            lastSecureLinkPrimeNS = 0
+            sendInitialIdleProbe()
+            maybePrimeSecureLinkHandshake()
+            return [
+                "ok": true,
+                "reason": "authenticated_epoch_refreshed",
+                "preserved_service_channels": true,
+            ]
+        }
+    }
+
     func transportSnapshot() -> [String: Any] {
         withOwnerQueue {
             let peerHost: Any = currentPeerAddress?.host ?? NSNull()

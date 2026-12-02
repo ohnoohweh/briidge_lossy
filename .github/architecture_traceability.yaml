@@ -42,7 +42,8 @@ ARC-CMP-001:
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_ws_tcp_stream_survives_reconnect_without_secure_link
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_ws_secure_tcp_stream_resumes_unconfirmed_random_bytes
     # Mixed-host qualification obtains its runner from the packaged macOS
-    # source inventory, avoiding drift from a duplicated test compile list.
+    # source inventory and covers the Python listener with Swift client,
+    # avoiding drift from a duplicated test compile list or reconnect owner.
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_myudp_secure_tcp_stream_resumes_unconfirmed_random_bytes
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_tcp_tcp_stream_survives_reconnect
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_quic_tcp_stream_survives_reconnect

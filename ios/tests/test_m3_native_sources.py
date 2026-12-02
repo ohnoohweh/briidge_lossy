@@ -206,7 +206,7 @@ def test_ipserver_packet_tunnel_provider_source_exists() -> None:
     assert "swift_udp" in provider
     assert "packetflow_connector_mode_selected" in provider
     assert "ObstacleBridgeOverlayLayerTransportAdapter" in provider
-    assert 'deliveryFenceEnabled: settings.transport != "myudp"' in provider
+    assert 'deliveryFenceEnabled: true' in provider
     assert "connectionRows() -> (tcp: [[String: Any]], udp: [[String: Any]], tun: [[String: Any]])" in provider
     assert "startTCPServices()" in provider
     assert "localTCPServiceSpecs(providerConfiguration:" in provider
@@ -2072,11 +2072,15 @@ def test_ios_packet_tunnel_provider_owns_restart_without_app_process() -> None:
     assert 'self.startTunnel(options: nil)' in provider
     assert 'scheduleEmbeddedRuntimeReload(action: "restart")' in provider
     assert 'scheduleEmbeddedRuntimeReload(action: "reconnect")' in provider
+    assert 'swiftSimpleUDPPeerBridge?.requestTransportReconnect()' in provider
+    assert '"reconnect_mode": "transport_epoch"' in provider
     assert 'scheduleEmbeddedRuntimeReload(action: "restart_after_save")' in provider
     assert '"restart_embedded": true' in provider
     udp_owner = (SHARED_NATIVE_DIR / "ObstacleBridgeUdpOverlayTransportOwner.swift").read_text(encoding="utf-8")
     assert "let protocolStats = overlayRuntime.protocolStatsSnapshot()" in udp_owner
     assert 'snapshot["protocol_stats"] = protocolStats' in udp_owner
+    assert "func requestTransportReconnect() -> [String: Any]" in udp_owner
+    assert "adapter.refreshAuthenticatedEpoch()" in udp_owner
 
 
 def test_native_ios_tun_connector_schema_is_shared_with_macos_host_runner() -> None:
