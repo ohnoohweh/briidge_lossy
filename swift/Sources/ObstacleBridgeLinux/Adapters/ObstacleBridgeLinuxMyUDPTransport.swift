@@ -372,11 +372,16 @@ public final class ObstacleBridgeLinuxMyUDPTransportSession {
     /// with its own event loop may call this at its selected timer cadence.
     public func serviceTimers() throws {
         guard descriptor >= 0 else { throw ObstacleBridgeLinuxMyUDPError.ioFailure(EBADF) }
-        try drainPendingOutboundWires()
         stateLock.lock()
         defer { stateLock.unlock() }
         servicingTimerEffects = true
         defer { servicingTimerEffects = false }
+        // Deferred writes are retried by this same timer.  Keep the
+        // timer-owned marker active while draining them so Linux's delayed
+        // UDP ECONNREFUSED indication is handled like every other timer
+        // retransmission instead of tearing down an already-advertised local
+        // service listener.
+        try drainPendingOutboundWires()
         let effects = try peerRuntime.tick(nowNS: DispatchTime.now().uptimeNanoseconds)
         if !effects.isEmpty {
             diagnostic(.debug, "myudp.timer_emitted_frames", diagnosticFields([
