@@ -71,6 +71,9 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
     // avoid a client/session cycle. Keep the client alive for this configured
     // epoch so those closures remain usable after `connect` returns.
     private let lower: ObstacleBridgeLinuxOverlayTransportClient?
+    // OBSTACLEBRIDGE-CONCURRENCY: serial; test=ObstacleBridgeLinuxRuntimeConfigurationTests
+    /// Immutable configuration consulted by the single handshake owner.
+    private let transport: ObstacleBridgeLinuxTransport
     private let lowerSession: ObstacleBridgeLinuxOverlayTransportSession
     private let secureLink: ObstacleBridgeSecureLinkPSKClient?
     private let overlayAdapter: ObstacleBridgeOverlayLayerTransportAdapter?
@@ -115,6 +118,7 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
 
     init(lower: ObstacleBridgeLinuxOverlayTransportClient, lowerSession: ObstacleBridgeLinuxOverlayTransportSession, secureLink: ObstacleBridgeSecureLinkPSKClient?, secureLinkServer: ObstacleBridgeSecureLinkPSKServer? = nil, transport: ObstacleBridgeLinuxTransport) {
         self.lower = lower
+        self.transport = transport
         self.lowerSession = lowerSession
         self.secureLink = secureLink
         self.overlayAdapter = nil
@@ -128,6 +132,7 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
 
     init(lowerSession: ObstacleBridgeLinuxOverlayTransportSession, secureLink: ObstacleBridgeSecureLinkPSKClient?, secureLinkServer: ObstacleBridgeSecureLinkPSKServer? = nil, transport: ObstacleBridgeLinuxTransport) {
         self.lower = nil
+        self.transport = transport
         self.lowerSession = lowerSession
         self.secureLink = secureLink
         self.overlayAdapter = nil
@@ -141,6 +146,7 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
 
     init(lower: ObstacleBridgeLinuxOverlayTransportClient, lowerSession: ObstacleBridgeLinuxOverlayTransportSession, overlayAdapter: ObstacleBridgeOverlayLayerTransportAdapter, transport: ObstacleBridgeLinuxTransport) {
         self.lower = lower
+        self.transport = transport
         self.lowerSession = lowerSession
         self.secureLink = nil
         self.overlayAdapter = overlayAdapter
@@ -157,6 +163,7 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
 
     init(lowerSession: ObstacleBridgeLinuxOverlayTransportSession, overlayAdapter: ObstacleBridgeOverlayLayerTransportAdapter, transport: ObstacleBridgeLinuxTransport) {
         self.lower = nil
+        self.transport = transport
         self.lowerSession = lowerSession
         self.secureLink = nil
         self.overlayAdapter = overlayAdapter
