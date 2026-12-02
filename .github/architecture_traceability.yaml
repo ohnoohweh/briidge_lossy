@@ -721,6 +721,7 @@ ARC-CMP-004:
     # Compiles the instrumented Core overlay paths with the metrics dependency.
     - tests/unit/test_channel_mux_swift_parity.py::test_swift_securelink_nonce_parity
     - tests/unit/test_runtime_metrics.py::test_linux_local_runtime_metrics_smoke_lifecycle
+    - tests/unit/test_runtime_metrics.py::test_linux_configured_runtime_keeps_delivery_fence_enabled_for_myudp_recovery
     - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeTunProbeDiagnosticsPolicyTests.swift::buildsPortableProbeCountersAndResultProjection
     - tests/unit/test_peer_stack_worker.py::test_cancelled_peer_retirement_kills_and_reaps_child
     - tests/unit/test_peer_stack_worker.py::test_peer_control_deadline_kills_and_reaps_unresponsive_child

@@ -2082,10 +2082,15 @@ def test_ios_packet_tunnel_provider_owns_restart_without_app_process() -> None:
     assert 'scheduleEmbeddedRuntimeReload(action: "restart_after_save")' in provider
     assert '"restart_embedded": true' in provider
     udp_owner = (SHARED_NATIVE_DIR / "ObstacleBridgeUdpOverlayTransportOwner.swift").read_text(encoding="utf-8")
+    udp_reconnect_function = udp_owner.index("    func requestTransportReconnect()")
+    udp_reconnect = udp_owner[
+        udp_owner.rfind("    // OBSTACLEBRIDGE-CONCURRENCY:", 0, udp_reconnect_function) : udp_owner.index("    func transportSnapshot()")
+    ]
     assert "let protocolStats = overlayRuntime.protocolStatsSnapshot()" in udp_owner
     assert 'snapshot["protocol_stats"] = protocolStats' in udp_owner
-    assert "func requestTransportReconnect() -> [String: Any]" in udp_owner
-    assert "adapter.refreshAuthenticatedEpoch()" in udp_owner
+    assert "OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_ios_packet_tunnel_provider_owns_restart_without_app_process" in udp_reconnect
+    assert "withOwnerQueue" in udp_reconnect
+    assert "adapter.refreshAuthenticatedEpoch()" in udp_reconnect
 
 
 def test_native_ios_tun_connector_schema_is_shared_with_macos_host_runner() -> None:

@@ -534,6 +534,7 @@ final class ObstacleBridgeUdpOverlayTransportOwner: @unchecked Sendable {
     /// local TCP connections, the UDP source socket, and myUDP's reliable
     /// sequence space remain live while the delivery fence replays unconfirmed
     /// plaintext after the replacement SecureLink epoch is ready.
+    // OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_ios_packet_tunnel_provider_owns_restart_without_app_process
     func requestTransportReconnect() -> [String: Any] {
         withOwnerQueue {
             guard started, currentPeerAddress != nil, let adapter = overlayLayerTransportAdapter else {

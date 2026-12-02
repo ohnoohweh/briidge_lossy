@@ -1748,6 +1748,7 @@ REQ-MYU-005:
   unit_tests:
     - tests/unit/test_requirements_unit_gaps.py::test_myudp_bidirectional_sessions_deliver_independent_payloads
     - tests/unit/test_myudp_processing_repro.py::test_sender_reset_does_not_clobber_network_rx_gap_state
+    - tests/unit/test_runtime_metrics.py::test_linux_configured_runtime_keeps_delivery_fence_enabled_for_myudp_recovery
 
 REQ-MYU-006:
   integration_tests:
