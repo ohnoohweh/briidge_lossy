@@ -57,6 +57,10 @@ public final class ObstacleBridgeLinuxServiceSocketOwner: @unchecked Sendable {
     private let debugEnabled: Bool
     private let debugSink: ((String, [String: String]) -> Void)?
     private let queue: DispatchQueue
+    /// A TCP read becomes the body of a ChannelMux DATA frame.  Reserve the
+    /// portable frame header so a full local read still fits the configured
+    /// transport record budget (notably myUDP's 65,535-byte maximum).
+    private let maximumTCPReadBytes: Int
     private let tcpRuntime: ObstacleBridgeChannelMuxTcpRuntime
     private let udpRuntime: ObstacleBridgeChannelMuxUdpRuntime
     private var listener: Int32 = -1
@@ -102,6 +106,7 @@ public final class ObstacleBridgeLinuxServiceSocketOwner: @unchecked Sendable {
         self.debugEnabled = debugEnabled
         self.debugSink = debugSink
         self.queue = DispatchQueue(label: "org.obstaclebridge.linux.service.\(spec.serviceID)")
+        self.maximumTCPReadBytes = max(1, maximumApplicationPayload - ObstacleBridgeChannelMuxFrameCodec.headerSize)
         self.tcpRuntime = ObstacleBridgeChannelMuxTcpRuntime(instanceID: instanceID, connectionSeq: connectionSequence, allocation: channelIDAllocation, sessionMaxAppPayload: maximumApplicationPayload)
         self.udpRuntime = ObstacleBridgeChannelMuxUdpRuntime(instanceID: instanceID, connectionSeq: connectionSequence, sessionMaxAppPayload: maximumApplicationPayload)
     }
@@ -301,7 +306,10 @@ public final class ObstacleBridgeLinuxServiceSocketOwner: @unchecked Sendable {
     private func connectionReadable(channelID: UInt16, isUDP: Bool) {
         guard let fd = descriptors[channelID], !stopped else { return }
         while true {
-            var bytes = [UInt8](repeating: 0, count: 65_535)
+            // UDP is packet-oriented and may use the full datagram cap. TCP
+            // data is framed after this read, so it must leave room for the
+            // ChannelMux header just as the Python and macOS owners do.
+            var bytes = [UInt8](repeating: 0, count: isUDP ? 65_535 : maximumTCPReadBytes)
             let count = recv(fd, &bytes, bytes.count, Int32(MSG_DONTWAIT))
             if count > 0 {
                 let payload = Data(bytes.prefix(Int(count)))
