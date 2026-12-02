@@ -63,13 +63,11 @@ public final class ObstacleBridgeLinuxMyUDPTransportSession {
         // The configured idle timeout belongs to the readiness-driven epoch
         // after admission. Bootstrap has no receive owner yet, so it must
         // return to the configured-session handshake promptly enough to
-        // service Core retransmissions. In particular, a long-lived receive
-        // timeout must not turn a single lost delivery-fence probe into a
-        // multi-minute connecting state. Five seconds still gives a locally
-        // scheduled listener enough time to answer before the bootstrap
-        // retries, unlike a one-second wait that can misclassify a healthy
-        // under-load listener as disconnected.
-        synchronousReceiveWaitMS = Int32(max(1, min(5_000, timeoutMilliseconds)))
+        // service Core retransmissions. The configured timeout remains the
+        // transport contract for synchronous compatibility callers; bootstrap
+        // retry policy is owned by the configured-session handshake rather
+        // than silently shortening every receive on this transport.
+        synchronousReceiveWaitMS = Int32(max(1, min(Int(Int32.max), timeoutMilliseconds)))
         self.diagnosticSink = diagnosticSink
         // Configured IPv6 literals commonly retain URI brackets. `getaddrinfo`
         // accepts the literal itself, not its URI presentation.
