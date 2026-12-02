@@ -498,6 +498,27 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
         // in contrast, has an explicit request/response transcript and keeps
         // the exchange loop below.
         guard overlayAdapter.secureLinkProtocolState() != nil else {
+            // A readiness-owned datagram transport is message-oriented:
+            // bootstrap controls are independent
+            // records, not request/reply turns.  Emitting the fence PING with
+            // `exchange` made Linux wait for a reply before its receive owner
+            // could process the peer's asynchronous CONTROL/PONG traffic.
+            // Match the shared Apple UDP owner: publish every bootstrap frame
+            // first, then consume inbound records until the shared adapter
+            // declares its delivery fence ready.
+            // OBSTACLEBRIDGE-CONCURRENCY: serial; test=ObstacleBridgeLinuxRuntimeConfigurationTests
+            if lowerSession.supportsAsyncReceive {
+                for outbound in initialFrames {
+                    try sendSecureLinkBoundaryFrame(outbound)
+                }
+                var delivered: [Data] = []
+                while !overlayAdapter.deliveryFenceReadyForBootstrap || (requireDeliveredPayload && delivered.isEmpty) {
+                    let inbound = handleSecureLinkBoundaryFrame(try lowerSession.receive(), adapter: overlayAdapter)
+                    delivered.append(contentsOf: inbound.deliveredPayloads)
+                    for reply in inbound.emittedFrames { try sendSecureLinkBoundaryFrame(reply) }
+                }
+                return delivered
+            }
             var delivered: [Data] = []
             for outbound in initialFrames {
                 lowerSession.recordSecureLinkBoundaryFrame(direction: "from_securelink")
