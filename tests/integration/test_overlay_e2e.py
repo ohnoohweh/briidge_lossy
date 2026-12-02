@@ -5346,10 +5346,23 @@ def run_case_myudp_delay_loss(
             return
 
         if loss_case.tcp_application_stream:
-            # The Linux-native client publishes local TCP services after the
-            # overlay readiness transition.  Wait for the real bind before
-            # issuing concurrent max-size records.
-            wait_tcp_listen(loopback_v4, client_probe_port, timeout=12.0)
+            # A TCP connect/close readiness probe creates a real ChannelMux
+            # channel.  In the native myUDP window-pressure case that extra
+            # channel races the workload's first five channels and makes the
+            # test measure probe teardown rather than bounded data draining.
+            # The native Admin snapshot exposes the owner-confirmed listener
+            # row, so use it to prove the bind without introducing traffic.
+            if runtime_mode == 'python-server-linux-native-client':
+                wait_connection_rows(
+                    client_admin,
+                    'tcp',
+                    local_port=client_probe_port,
+                    state='listening',
+                    timeout=12.0,
+                    label='native myudp listener',
+                )
+            else:
+                wait_tcp_listen(loopback_v4, client_probe_port, timeout=12.0)
 
         phase('4. Execute bidirectional app probes across the delayed/lossy myudp overlay')
         if loss_case.name == 'tc5_concurrent_bidir':

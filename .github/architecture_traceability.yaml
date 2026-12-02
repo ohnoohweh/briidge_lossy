@@ -17,8 +17,9 @@ ARC-CMP-001:
   # CONTROL/IDLE acknowledgement; repeated-loss has a bounded receive window.
   # The shared basic overlay catalog uses this boundary in Python/Python and
   # Python/Linux-native process pairings, including native service byte rows.
-  # The focused native pressure case keeps TCP DATA frames inside the myUDP
-  # record cap by segmenting at the shared ChannelMux envelope boundary.
+  # The focused native pressure case confirms listener readiness through its
+  # Admin snapshot, then keeps TCP DATA frames inside the myUDP record cap by
+  # segmenting at the shared ChannelMux envelope boundary.
   # The Linux listener service probe consumes the common Admin peer wrapper.
   # Stream-resume evidence uses the delivery fence above compression and
   # SecureLink before asserting retained ChannelMux TCP carriage after peer
