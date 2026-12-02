@@ -2242,6 +2242,11 @@ class WebSocketSession(ISession):
                         ) from exc
                 else:
                     self._log.debug(f"[WS-SESSION] ({self._probe_id}) skipping HTTP preflight because proxy tunneling is active")
+                # websockets performs its own environment proxy discovery
+                # unless it is explicitly disabled. ``ws_proxy_mode=off``
+                # must remain direct even when the process inherited a proxy.
+                if self._ws_proxy_mode == "off":
+                    connect_kwargs["proxy"] = None
                 t0 = time.perf_counter()
                 with self._suspend_library_proxy_env():
                     connect_kwargs.update(self._build_ws_upgrade_headers(websockets.connect, include_resume_token=True))

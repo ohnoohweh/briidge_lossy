@@ -637,12 +637,17 @@ class WebSocketCompressionConfigTests(unittest.IsolatedAsyncioTestCase):
         preflight.assert_awaited_once()
         on_accept.assert_awaited_once_with(fake_ws)
         self.assertEqual(
-            seen["additional_headers"],
+            {
+                "X-ObstacleBridge-WS-Payload-Mode": seen["additional_headers"]["X-ObstacleBridge-WS-Payload-Mode"],
+                "X-ObstacleBridge-WS-Max-Size": seen["additional_headers"]["X-ObstacleBridge-WS-Max-Size"],
+            },
             {
                 "X-ObstacleBridge-WS-Payload-Mode": "semi-text-shape",
                 "X-ObstacleBridge-WS-Max-Size": "65535",
             },
         )
+        self.assertTrue(seen["additional_headers"].get("X-ObstacleBridge-WS-Resume-Token"))
+        self.assertIsNone(seen["kwargs"].get("proxy"))
 
     def test_listener_uses_advertised_maximum_per_peer_and_configured_fallback(self):
         session = WebSocketSession(_args("binary"))

@@ -516,39 +516,10 @@ class LinuxSwiftSecureLinkPeer:
         if address_request != b'OBPA\x02\x01\x00':
             raise RuntimeError('Linux Swift peer-address request mismatch')
         send(b'OBPA\x02\x02\x04\x7f\x00\x00\x01' + (443).to_bytes(2, 'big'))
-        if self.transport == 'myudp':
-            # myUDP retains its own datagram acknowledgement path.  The outer
-            # fence is reserved for resumable stream transports.
-            counter = 2
-            while not self._closing.is_set():
-                try:
-                    application = receive()
-                except TimeoutError:
-                    continue
-                except (ConnectionResetError, OSError):
-                    return
-                plaintext = ChaCha20Poly1305(client_to_server).decrypt(
-                    b'\0' * 4 + counter.to_bytes(8, 'big'), application[20:], application[:20],
-                )
-                if self.keep_open and not self.mux_echo:
-                    raise RuntimeError('unexpected application payload from idle Linux Swift runtime')
-                reply = (
-                    plaintext[:5] + b'\0\0\0'
-                    if self.mux_echo and len(plaintext) >= 8 and plaintext[:2] == b'O5' and plaintext[5] == 1
-                    else plaintext if self.mux_echo else b'python-e2e:' + plaintext
-                )
-                response = self._header(4, session_id, counter)
-                send(response + ChaCha20Poly1305(server_to_client).encrypt(
-                    b'\0' * 4 + counter.to_bytes(8, 'big'), reply, response,
-                ))
-                counter += 1
-                if not self.mux_echo:
-                    return
-            return
-        # Stream products use the common delivery fence above SecureLink.
-        # This reference peer therefore acknowledges fence probes and returns
-        # fence DATA, rather than treating its envelope as legacy application
-        # traffic. myUDP retains its own lower-layer reliability separately.
+        # Every transport uses the common delivery fence above SecureLink.
+        # myUDP additionally keeps its native datagram acknowledgement path
+        # below this envelope, so the reference peer must process both rather
+        # than treating a fence PING as a legacy application record.
         client_counter = 2
         server_counter = 2
         delivered_client_sequence = 0
@@ -631,6 +602,61 @@ def test_linux_swift_keep_open_peer_accept_poll_exits_cleanly() -> None:
         time.sleep(0.35)
     finally:
         peer.close()
+
+
+def test_linux_swift_myudp_reference_peer_uses_delivery_fence() -> None:
+    """The Linux Python reference peer accepts fenced myUDP after SecureLink."""
+    peer = object.__new__(LinuxSwiftSecureLinkPeer)
+    peer.transport = "myudp"
+    peer.psk = b"linux-swift-myudp-fence"
+    peer.keep_open = False
+    peer.mux_echo = False
+    peer._closing = threading.Event()
+    session_id = 7
+    client_nonce = b"c" * 32
+    server_nonce = bytes(range(32))
+    client_to_server, server_to_client = peer._derive_keys(session_id, client_nonce, server_nonce)
+
+    hello = bytearray(54)
+    hello[:2] = b"\x01\x01"
+    hello[4:12] = session_id.to_bytes(8, "big")
+    hello[20:52] = client_nonce
+    hello[52:54] = b"\x01\x00"
+
+    def protected_client_record(counter: int, plaintext: bytes) -> bytes:
+        header = peer._header(4, session_id, counter)
+        return header + ChaCha20Poly1305(client_to_server).encrypt(
+            b"\0" * 4 + counter.to_bytes(8, "big"), plaintext, header,
+        )
+
+    client_proof_header = peer._header(4, session_id, 1)
+    client_proof = client_proof_header + ChaCha20Poly1305(client_to_server).encrypt(
+        b"\0" * 4 + (1).to_bytes(8, "big"), b"", client_proof_header,
+    )
+    received = iter([
+        bytes(hello),
+        client_proof,
+        b"OBPA\x02\x01\x00",
+        protected_client_record(2, DeliveryFenceCodec.encode_ping(11, 0, 0)),
+        protected_client_record(3, DeliveryFenceCodec.encode_data(1, b"payload")),
+    ])
+    sent: list[bytes] = []
+
+    peer._secure_link_transaction(lambda: next(received), sent.append)
+
+    assert len(sent) == 6
+    decrypted = [
+        ChaCha20Poly1305(server_to_client).decrypt(
+            b"\0" * 4 + counter.to_bytes(8, "big"), wire[20:], wire[:20],
+        )
+        for counter, wire in ((2, sent[3]), (3, sent[4]), (4, sent[5]))
+    ]
+    pong = DeliveryFenceCodec.decode(decrypted[0])
+    data = DeliveryFenceCodec.decode(decrypted[1])
+    acknowledgement = DeliveryFenceCodec.decode(decrypted[2])
+    assert pong is not None and pong[0] == DeliveryFenceCodec.KIND_PONG
+    assert data == (DeliveryFenceCodec.KIND_DATA, 1, b"python-e2e:payload")
+    assert acknowledgement is not None and acknowledgement[0] == DeliveryFenceCodec.KIND_PONG
 
 
 def test_linux_swift_myudp_reference_peer_waits_for_response_drain(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -5628,7 +5654,10 @@ def run_case_ws_tcp_stream_survives_reconnect(
     if lower_server_args is None:
         lower_server_args = ['--ws-reconnect-grace', '5']
     if lower_client_args is None:
-        lower_client_args = ['--overlay-reconnect-retry-delay-ms', '50', '--ws-reconnect-grace', '5']
+        lower_client_args = [
+            '--overlay-reconnect-retry-delay-ms', '50', '--ws-reconnect-grace', '5',
+            '--ws-proxy-mode', 'off',
+        ]
     case = materialize_case_ports(
         replace(
             base_case,
@@ -5686,6 +5715,19 @@ def run_case_ws_tcp_stream_survives_reconnect(
         )
         server_name, server_cmd, server_env, server_admin = server_spec
         client_name, client_cmd, client_env, client_admin = client_spec
+        # The generated test config is applied after CLI defaults.  Preserve
+        # direct loopback WebSocket qualification even when the host process
+        # inherits a corporate HTTP proxy environment.
+        client_env = {
+            **client_env,
+            'NO_PROXY': '127.0.0.1,localhost',
+            'no_proxy': '127.0.0.1,localhost',
+            'HTTP_PROXY': '', 'http_proxy': '',
+            'HTTPS_PROXY': '', 'https_proxy': '',
+            'ALL_PROXY': '', 'all_proxy': '',
+            'WS_PROXY': '', 'ws_proxy': '',
+            'WSS_PROXY': '', 'wss_proxy': '',
+        }
         server_proc = start_proc(server_name, server_cmd, log_dir, env_extra=server_env, admin_port=server_admin)
         client_proc = start_proc(client_name, client_cmd, log_dir, env_extra=client_env, admin_port=client_admin)
         wait_admin_up(server_proc.admin_port or 0, timeout=10.0)
@@ -9616,18 +9658,30 @@ def test_overlay_e2e_ws_tcp_stream_survives_reconnect_without_secure_link(runtim
 @pytest.mark.parametrize(
     'runtime_mode',
     [
+        pytest.param('python-python', id='python-client'),
         pytest.param('python-server-swift-client', id='swift-client'),
+        pytest.param('python-server-linux-native-client', id='linux-swift-client'),
     ],
 )
 def test_overlay_e2e_ws_secure_tcp_stream_resumes_unconfirmed_random_bytes(
     runtime_mode: str,
     tmp_path: Path,
 ) -> None:
-    """A Python listener and Swift client retain exact TCP bytes through WS recovery."""
-    _require_macos_swift_host_runner()
+    """Python and Swift clients retain exact TCP bytes through WS recovery."""
+    if runtime_mode == 'python-server-swift-client':
+        _require_macos_swift_host_runner()
+    if runtime_mode == 'python-server-linux-native-client':
+        if not sys.platform.startswith('linux'):
+            pytest.skip('Linux Swift process E2E coverage requires Linux')
+        if not shutil.which('swift'):
+            pytest.skip('Linux Swift process E2E coverage requires swift on PATH')
     # Keep the macOS Network.framework listener away from the cleartext
     # reconnect case while its previous TCP endpoint remains in TIME_WAIT.
-    case_index = 676
+    case_index = {
+        'python-python': 672,
+        'python-server-swift-client': 676,
+        'python-server-linux-native-client': 680,
+    }[runtime_mode]
     run_case_ws_tcp_stream_survives_reconnect(
         tmp_path,
         runtime_mode=runtime_mode,
@@ -9643,6 +9697,7 @@ def test_overlay_e2e_ws_secure_tcp_stream_resumes_unconfirmed_random_bytes(
     [
         pytest.param("python-python", id="python-client"),
         pytest.param("python-server-swift-client", id="swift-client"),
+        pytest.param("python-server-linux-native-client", id="linux-swift-client"),
     ],
 )
 def test_overlay_e2e_myudp_secure_tcp_stream_resumes_unconfirmed_random_bytes(
@@ -9652,13 +9707,22 @@ def test_overlay_e2e_myudp_secure_tcp_stream_resumes_unconfirmed_random_bytes(
     """Python listener and Python/Swift peers retain TCP bytes through myUDP recovery."""
     if runtime_mode == "python-server-swift-client":
         _require_macos_swift_host_runner()
+    if runtime_mode == "python-server-linux-native-client":
+        if not sys.platform.startswith("linux"):
+            pytest.skip("Linux Swift process E2E coverage requires Linux")
+        if not shutil.which("swift"):
+            pytest.skip("Linux Swift process E2E coverage requires swift on PATH")
     # Each parameter owns separate Admin ports: Network.framework does not
     # reuse a just-closed listener port while the preceding Python case is in
     # TIME_WAIT.
     run_case_myudp_tcp_stream_survives_reconnect(
         tmp_path,
         runtime_mode=runtime_mode,
-        case_index=660 if runtime_mode == "python-python" else 664,
+        case_index={
+            "python-python": 660,
+            "python-server-swift-client": 664,
+            "python-server-linux-native-client": 668,
+        }[runtime_mode],
     )
 
 
