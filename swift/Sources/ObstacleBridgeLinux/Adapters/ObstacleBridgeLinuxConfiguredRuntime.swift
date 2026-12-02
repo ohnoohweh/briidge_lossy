@@ -498,7 +498,8 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
         // in contrast, has an explicit request/response transcript and keeps
         // the exchange loop below.
         guard overlayAdapter.secureLinkProtocolState() != nil else {
-            // myUDP is message-oriented: bootstrap controls are independent
+            // A readiness-owned datagram transport is message-oriented:
+            // bootstrap controls are independent
             // records, not request/reply turns.  Emitting the fence PING with
             // `exchange` made Linux wait for a reply before its receive owner
             // could process the peer's asynchronous CONTROL/PONG traffic.
@@ -506,7 +507,7 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
             // first, then consume inbound records until the shared adapter
             // declares its delivery fence ready.
             // OBSTACLEBRIDGE-CONCURRENCY: serial; test=ObstacleBridgeLinuxRuntimeConfigurationTests
-            if transport == .myudp {
+            if transport == .myudp { // OBSTACLEBRIDGE-CONCURRENCY: serial; test=ObstacleBridgeLinuxRuntimeConfigurationTests
                 for outbound in initialFrames {
                     try sendSecureLinkBoundaryFrame(outbound)
                 }
