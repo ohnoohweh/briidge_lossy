@@ -12,7 +12,7 @@ import ObstacleBridgeCore
 
 @Suite(.serialized)
 struct ObstacleBridgeLinuxLiveRuntimeTests {
-    @Test func secureLinkReservesItsEncapsulationOverheadFromChannelMuxBudget() {
+    @Test func outerLayersReserveTheirEncapsulationOverheadFromChannelMuxBudget() {
         let plain = ObstacleBridgeLinuxRuntimeConfiguration(
             transport: .myudp, host: "127.0.0.1", port: 9
         )
@@ -26,8 +26,8 @@ struct ObstacleBridgeLinuxLiveRuntimeTests {
             channelMuxMaximumApplicationPayload: 160
         )
 
-        #expect(plain.channelMuxMaximumApplicationPayload == 65_535)
-        #expect(protected.channelMuxMaximumApplicationPayload == 65_499)
+        #expect(plain.channelMuxMaximumApplicationPayload == 65_521)
+        #expect(protected.channelMuxMaximumApplicationPayload == 65_485)
         #expect(protectedSmall.channelMuxMaximumApplicationPayload == 160)
     }
 

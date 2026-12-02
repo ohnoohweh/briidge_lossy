@@ -113,7 +113,11 @@ struct ObstacleBridgeLinuxServiceSocketOwnerTests {
     @Test func tcpListenerSplitsMaximumRecordBeforeChannelMuxFraming() async throws {
         let received = ReceivedFrames()
         let ready = DispatchSemaphore(value: 0)
-        let owner = ObstacleBridgeLinuxServiceSocketOwner(spec: service(protocolType: .tcp)) { _, frames in
+        let maximumApplicationPayload = 65_521 // myUDP limit less delivery-fence overhead
+        let owner = ObstacleBridgeLinuxServiceSocketOwner(
+            spec: service(protocolType: .tcp),
+            maximumApplicationPayload: maximumApplicationPayload
+        ) { _, frames in
             Task {
                 if await received.append(frames) >= 3 { ready.signal() }
             }
@@ -127,7 +131,7 @@ struct ObstacleBridgeLinuxServiceSocketOwnerTests {
         #expect(ready.wait(timeout: .now() + 3) == .success)
         let dataFrames = await received.all().filter { $0.messageType == .data }
         #expect(dataFrames.map(\.body).reduce(into: Data()) { $0.append($1) } == payload)
-        #expect(dataFrames.allSatisfy { $0.body.count + ObstacleBridgeChannelMuxFrameCodec.headerSize <= 65_535 })
+        #expect(dataFrames.allSatisfy { $0.body.count + ObstacleBridgeChannelMuxFrameCodec.headerSize <= maximumApplicationPayload })
     }
 
     @Test func udpListenerPublishesOpenAndDataFrames() async throws {
