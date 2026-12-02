@@ -42,9 +42,10 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 BRIDGE = ROOT / 'ObstacleBridge.py'
 SWIFT_SHARED_NATIVE_DIR = ROOT / 'swift' / 'Sources' / 'ObstacleBridgeAppleShared'
-SWIFT_APP_NATIVE_DIR = ROOT / 'ios' / 'native' / 'ObstacleBridgeApp'
+SWIFT_APP_NATIVE_DIR = ROOT / 'swift' / 'Sources' / 'ObstacleBridgeMacOS'
 SWIFT_HOST_RUNNER_MAIN_SOURCE = SWIFT_APP_NATIVE_DIR / 'ObstacleBridgeHostRunnerMain.swift'
 SWIFT_APP_MAC_RUNNER_SOURCE = SWIFT_APP_NATIVE_DIR / 'ObstacleBridgeHostRunner.swift'
+_swift_host_runner_built_for_test_process = False
 PAYLOAD_IN = b'\x01\x30'
 PAYLOAD_OUT = b'\x02\x30'
 
@@ -2558,90 +2559,30 @@ def _normalize_service_specs_cli_args(args: List[str]) -> List[str]:
 
 
 def _compile_mac_host_runner(binary_path: Path) -> None:
-    swiftc = shutil.which('swiftc')
-    if not swiftc:
+    global _swift_host_runner_built_for_test_process
+    if not shutil.which('swiftc'):
         pytest.skip('swiftc is required for mixed Swift/Python overlay tests')
-    command = [
-        swiftc,
-        '-o',
-        str(binary_path),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeAdminAPI.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeAdminAuth.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeAdminAuthPolicy.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeAdminConfigChallenge.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeAdminConfigChallengePolicy.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeAdminConfigSupport.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeConfigSecretPolicy.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeConfigSecretCodec.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeAdminSnapshotSupport.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeAdminWebSupport.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeNativeCrypto.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeChannelMuxCompatibilityCodec.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeSecureLinkPskCodec.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeSecureLinkPskRuntime.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeSecureLinkPskTransportAdapter.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgePeerAddressProtocolRuntime.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeOverlayLayerTransportAdapter.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeDeliveryFenceRuntime.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeMacOSTunHelperService.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeTunHelperContract.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeTunHelperXPCTransport.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeMacOSTunAdapter.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeMacOSTunHelperClient.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeTunPing.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeTunProbeDiagnosticsPolicy.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeTunProbeDiagnosticsSupport.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeTunProbeAddressResolver.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeRuntimeConfig.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeRuntimeConfigPolicy.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeOnboarding.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeWebAdminServer.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeWebAdminLiveTopicPolicy.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeChannelMuxUdpRuntime.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeChannelMuxTcpRuntime.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeChannelMuxTunRuntime.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeChannelMuxTCPTransportOwner.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeUdpOverlayCodec.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeRuntimeMetrics.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeUdpOverlayPeerRuntime.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeUdpOverlayTransportOwner.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeCompressLayerRuntime.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeNativeServiceSpec.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeNativeProxyConnections.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeOverlayConnectionPolicy.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeProxyProtocolPolicy.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeProxyServer.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeOverlayChannelCore.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeAppleOverlayChannelAdapter.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeOverlayConnectionSupport.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeOverlayStackPlanner.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgePeerAddressPolicy.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgePeerAddressResolver.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeBinaryCodec.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgePacketModel.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeChannelMuxFrameCodec.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeOverlayFrameCodec.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeControlChunkCodec.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeServiceCodec.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeMyUDPCodec.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeSecureLinkFrameCodec.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeWebSocketPayloadCodec.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeWebSocketOverlayRuntime.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeWebSocketOverlayTransportOwner.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeTcpOverlayRuntime.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeTcpOverlayTransportOwner.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeQuicOverlayRuntime.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeQuicOverlayTransportOwner.swift'),
-        str(SWIFT_APP_MAC_RUNNER_SOURCE),
-        str(SWIFT_HOST_RUNNER_MAIN_SOURCE),
-    ]
-    completed = subprocess.run(command, capture_output=True, text=True, check=False)
-    if completed.returncode != 0:
-        raise AssertionError(
-            f'swiftc failed with exit code {completed.returncode}:\n'
-            f'STDOUT:\n{completed.stdout}\n'
-            f'STDERR:\n{completed.stderr}'
-        )
+    canonical_binary = ROOT / 'ios' / 'build' / 'macos' / 'ObstacleBridgeHostRunner'
+    build_inputs = list((ROOT / 'swift' / 'Sources').rglob('*.swift'))
+    build_inputs.append(ROOT / 'ios' / 'scripts' / 'build_macos_app.sh')
+    is_current = canonical_binary.is_file() and all(
+        canonical_binary.stat().st_mtime >= source.stat().st_mtime
+        for source in build_inputs
+    )
+    if not _swift_host_runner_built_for_test_process and not is_current:
+        command = [str(ROOT / 'ios' / 'scripts' / 'build_macos_app.sh')]
+        build_env = dict(os.environ)
+        build_env['OBSTACLEBRIDGE_MACOS_HOST_RUNNER_ONLY'] = '1'
+        completed = subprocess.run(command, cwd=ROOT, env=build_env, capture_output=True, text=True, check=False)
+        if completed.returncode != 0:
+            raise AssertionError(
+                f'macOS host-runner build failed with exit code {completed.returncode}:\n'
+                f'STDOUT:\n{completed.stdout}\nSTDERR:\n{completed.stderr}'
+            )
+        _swift_host_runner_built_for_test_process = True
+    if not canonical_binary.is_file():
+        raise AssertionError(f'canonical macOS host runner was not produced: {canonical_binary}')
+    shutil.copy2(canonical_binary, binary_path)
 
 
 def _write_mac_host_runner_build_info(binary_path: Path) -> None:
@@ -5843,7 +5784,11 @@ def run_case_tcp_tcp_stream_survives_reconnect(log_dir: Path) -> None:
         CASES['case13_overlay_ws_ipv4_single_peer_concurrent_tcp_channels'] = original
 
 
-def run_case_myudp_tcp_stream_survives_reconnect(log_dir: Path) -> None:
+def run_case_myudp_tcp_stream_survives_reconnect(
+    log_dir: Path,
+    *,
+    runtime_mode: str = 'python-python',
+) -> None:
     """A myUDP lower reconnect must preserve the established TCP service stream.
 
     This uses the protected byte-exact proof from the WebSocket qualification:
@@ -5872,6 +5817,7 @@ def run_case_myudp_tcp_stream_survives_reconnect(log_dir: Path) -> None:
     try:
         run_case_ws_tcp_stream_survives_reconnect(
             log_dir,
+            runtime_mode=runtime_mode,
             secure_link=True,
             lower_transport_name='myUDP',
             lower_server_args=server_myudp_args,
@@ -9668,7 +9614,9 @@ def test_overlay_e2e_ws_secure_tcp_stream_resumes_unconfirmed_random_bytes(tmp_p
 
 @pytest.mark.integration
 @pytest.mark.slow
-def test_overlay_e2e_myudp_secure_tcp_stream_resumes_unconfirmed_random_bytes(tmp_path: Path) -> None:
+def test_overlay_e2e_myudp_secure_tcp_stream_resumes_unconfirmed_random_bytes(
+    tmp_path: Path,
+) -> None:
     """A myUDP reconnect retains one TCP service stream and exact pending bytes."""
     run_case_myudp_tcp_stream_survives_reconnect(tmp_path)
 
