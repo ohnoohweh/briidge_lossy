@@ -2987,8 +2987,9 @@ final class ObstacleBridgeHostRunner: @unchecked Sendable {
     }
 
     private func requestReconnect() -> [String: Any] {
-        // myUDP owns a stable reliable sequence space. Rebuilding the whole
-        // runtime would stop ChannelMux TCP owners and close client sockets.
+        // myUDP and WebSocket retain ChannelMux service owners during a lower
+        // transport replacement. Rebuilding the whole runtime would stop
+        // those TCP owners and close application sockets.
         if (Self.stringValue(from: runtimeConfig["overlay_transport"]) ?? "myudp").lowercased() == "myudp",
            let owner = sharedUdpOverlayTransportOwner {
             let result = owner.requestTransportReconnect()
@@ -3007,6 +3008,29 @@ final class ObstacleBridgeHostRunner: @unchecked Sendable {
                 "reconnect_supported": true,
                 "restart_embedded": false,
                 "reconnect_mode": "transport_epoch",
+                "preserved_service_channels": true,
+                "control_actions": controlActions,
+                "bootstrap_state": bootstrapState,
+            ]
+        }
+        if (Self.stringValue(from: runtimeConfig["overlay_transport"]) ?? "myudp").lowercased() == "ws",
+           let owner = sharedWebSocketOverlayTransportOwner {
+            let result = owner.requestTransportReconnect()
+            guard result["ok"] as? Bool == true else {
+                return [
+                    "ok": false,
+                    "error": result["reason"] as? String ?? "transport_not_running",
+                    "reconnect_requested": false,
+                    "control_actions": controlActionSnapshot(),
+                ]
+            }
+            let controlActions = recordReconnectControlAction()
+            return [
+                "ok": true,
+                "reconnect_requested": true,
+                "reconnect_supported": true,
+                "restart_embedded": false,
+                "reconnect_mode": "lower_transport_replacement",
                 "preserved_service_channels": true,
                 "control_actions": controlActions,
                 "bootstrap_state": bootstrapState,

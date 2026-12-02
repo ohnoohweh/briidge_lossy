@@ -4759,8 +4759,12 @@ def _status_transport_runtime(doc: Optional[dict]) -> dict:
     if not isinstance(runtime, dict):
         return {}
     kind = str(runtime.get('kind') or '').strip().lower()
-    if kind and isinstance(runtime.get(kind), dict):
-        return runtime.get(kind) or {}
+    # The portable Admin schema uses ``websocket`` as the WebSocket runtime
+    # object name while its transport discriminator remains ``ws``.  Resolve
+    # that deliberate public alias before falling back to the raw envelope.
+    key = 'websocket' if kind in {'ws', 'websocket'} else kind
+    if key and isinstance(runtime.get(key), dict):
+        return runtime.get(key) or {}
     return {}
 
 
@@ -9609,9 +9613,27 @@ def test_overlay_e2e_ws_tcp_stream_survives_reconnect_without_secure_link(runtim
 
 @pytest.mark.integration
 @pytest.mark.slow
-def test_overlay_e2e_ws_secure_tcp_stream_resumes_unconfirmed_random_bytes(tmp_path: Path) -> None:
-    """A new SecureLink epoch replays only byte-exact unconfirmed records."""
-    run_case_ws_tcp_stream_survives_reconnect(tmp_path, secure_link=True)
+@pytest.mark.parametrize(
+    'runtime_mode',
+    [
+        pytest.param('python-server-swift-client', id='swift-client'),
+    ],
+)
+def test_overlay_e2e_ws_secure_tcp_stream_resumes_unconfirmed_random_bytes(
+    runtime_mode: str,
+    tmp_path: Path,
+) -> None:
+    """A Python listener and Swift client retain exact TCP bytes through WS recovery."""
+    _require_macos_swift_host_runner()
+    # Keep the macOS Network.framework listener away from the cleartext
+    # reconnect case while its previous TCP endpoint remains in TIME_WAIT.
+    case_index = 676
+    run_case_ws_tcp_stream_survives_reconnect(
+        tmp_path,
+        runtime_mode=runtime_mode,
+        case_index=case_index,
+        secure_link=True,
+    )
 
 
 @pytest.mark.integration
@@ -14590,6 +14612,15 @@ def test_overlay_e2e_try_get_status_uses_registered_admin_loopback_host(monkeypa
 
 def test_overlay_e2e_status_state_accepts_linux_native_schema() -> None:
     assert status_state({'transport_state': 'connected', 'peer': {'state': 'connected'}}) == 'CONNECTED'
+
+
+def test_overlay_e2e_status_state_accepts_swift_websocket_runtime_schema() -> None:
+    assert status_state({
+        'transport_runtime': {
+            'kind': 'ws',
+            'websocket': {'overlay_connected': True},
+        },
+    }) == 'CONNECTED'
 
 
 def test_overlay_e2e_peer_endpoint_text_accepts_linux_native_schema() -> None:

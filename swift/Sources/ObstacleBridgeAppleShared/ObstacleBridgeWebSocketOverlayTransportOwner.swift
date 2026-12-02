@@ -255,6 +255,35 @@ final class ObstacleBridgeWebSocketOverlayTransportOwner: NSObject, URLSessionWe
         withOwnerQueue { stopOnOwnerQueue() }
     }
 
+    /// Replace only the lower WebSocket.  ChannelMux owns the local service
+    /// sockets, so an Admin reconnect must retain its logical epoch and let
+    /// the delivery fence replay any unconfirmed records after the resumed
+    /// WebSocket is ready.
+    func requestTransportReconnect() -> [String: Any] {
+        withOwnerQueue {
+            guard started, overlayConnected, overlayLayerTransportAdapter != nil else {
+                return ["ok": false, "reason": "transport_not_running"]
+            }
+            overlayLayerTransportAdapter?.refreshAuthenticatedEpoch()
+            secureLinkHandshakePrimed = false
+            overlayConnected = false
+            websocketTask?.cancel(with: .goingAway, reason: nil)
+            websocketTask = nil
+            websocketSession?.invalidateAndCancel()
+            websocketSession = nil
+            websocketConnection?.cancel()
+            websocketConnection = nil
+            websocketTransportGeneration += 1
+            detachLowerTransportForResume()
+            connectOverlay()
+            return [
+                "ok": true,
+                "reason": "lower_transport_replacement_requested",
+                "preserved_service_channels": true,
+            ]
+        }
+    }
+
     private func stopOnOwnerQueue() {
         guard started else { return }
         started = false
@@ -862,7 +891,11 @@ final class ObstacleBridgeWebSocketOverlayTransportOwner: NSObject, URLSessionWe
         maybeSendStartupMuxFrames()
         maybeOpenConfiguredTunIfReady()
         scheduleNextRTTPing(generation: generation)
-        if overlayLayerTransportAdapter == nil { receiveFromOverlay() }
+        // The adapter only transforms application frames; it does not own the
+        // WebSocket receive loop.  Always arm that loop so its delivery-fence
+        // PING (and SecureLink handshake frames when configured) can be
+        // acknowledged by a Python listener.
+        receiveFromOverlay()
     }
 
     private func handleNetworkWebSocketFailure(
