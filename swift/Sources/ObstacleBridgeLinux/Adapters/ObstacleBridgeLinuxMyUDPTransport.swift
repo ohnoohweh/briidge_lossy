@@ -65,8 +65,11 @@ public final class ObstacleBridgeLinuxMyUDPTransportSession {
         // return to the configured-session handshake promptly enough to
         // service Core retransmissions. In particular, a long-lived receive
         // timeout must not turn a single lost delivery-fence probe into a
-        // multi-minute connecting state.
-        synchronousReceiveWaitMS = Int32(max(1, min(1_000, timeoutMilliseconds)))
+        // multi-minute connecting state. Five seconds still gives a locally
+        // scheduled listener enough time to answer before the bootstrap
+        // retries, unlike a one-second wait that can misclassify a healthy
+        // under-load listener as disconnected.
+        synchronousReceiveWaitMS = Int32(max(1, min(5_000, timeoutMilliseconds)))
         self.diagnosticSink = diagnosticSink
         // Configured IPv6 literals commonly retain URI brackets. `getaddrinfo`
         // accepts the literal itself, not its URI presentation.
