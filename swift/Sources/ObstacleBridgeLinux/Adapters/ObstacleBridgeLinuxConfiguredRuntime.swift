@@ -519,8 +519,28 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
                     try sendSecureLinkBoundaryFrame(outbound)
                 }
                 var delivered: [Data] = []
+                // A UDP proxy can accept the first datagram while its
+                // upstream side is still binding.  An idle receive is not a
+                // failed epoch: drive Core's retransmission timer, which
+                // preserves the original delivery-fence record and counter,
+                // then allow a bounded number of subsequent receive turns.
+                // OBSTACLEBRIDGE-CONCURRENCY: serial; test=ObstacleBridgeLinuxRuntimeConfigurationTests
+                var idleReceiveTurns = 0
                 while !overlayAdapter.deliveryFenceReadyForBootstrap || (requireDeliveredPayload && delivered.isEmpty) {
-                    let inbound = handleSecureLinkBoundaryFrame(try lowerSession.receive(), adapter: overlayAdapter)
+                    let wire: Data
+                    do {
+                        wire = try lowerSession.receive()
+                        idleReceiveTurns = 0
+                    } catch ObstacleBridgeLinuxMyUDPError.ioFailure(let errno)
+                        where (errno == 11 || errno == 35) && idleReceiveTurns < 2 {
+                        // Linux EAGAIN is 11 and Darwin EWOULDBLOCK is 35.
+                        // The Linux runtime is also compiled by the macOS
+                        // package checks, so avoid platform-specific imports.
+                        idleReceiveTurns += 1
+                        try lowerSession.probeLiveness()
+                        continue
+                    }
+                    let inbound = handleSecureLinkBoundaryFrame(wire, adapter: overlayAdapter)
                     delivered.append(contentsOf: inbound.deliveredPayloads)
                     for reply in inbound.emittedFrames { try sendSecureLinkBoundaryFrame(reply) }
                 }
