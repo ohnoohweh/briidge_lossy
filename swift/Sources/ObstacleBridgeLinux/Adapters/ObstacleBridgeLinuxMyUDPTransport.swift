@@ -60,7 +60,13 @@ public final class ObstacleBridgeLinuxMyUDPTransportSession {
         diagnosticSink: ((ObstacleBridgeRuntimeDiagnosticLevel, String, [String: String]) -> Void)? = nil
     ) throws {
         peerRuntime = .init(nextCounter: Int(nextDataCounter))
-        synchronousReceiveWaitMS = Int32(max(1, min(Int(Int32.max), timeoutMilliseconds)))
+        // The configured idle timeout belongs to the readiness-driven epoch
+        // after admission. Bootstrap has no receive owner yet, so it must
+        // return to the configured-session handshake promptly enough to
+        // service Core retransmissions. In particular, a long-lived receive
+        // timeout must not turn a single lost delivery-fence probe into a
+        // multi-minute connecting state.
+        synchronousReceiveWaitMS = Int32(max(1, min(1_000, timeoutMilliseconds)))
         self.diagnosticSink = diagnosticSink
         // Configured IPv6 literals commonly retain URI brackets. `getaddrinfo`
         // accepts the literal itself, not its URI presentation.
