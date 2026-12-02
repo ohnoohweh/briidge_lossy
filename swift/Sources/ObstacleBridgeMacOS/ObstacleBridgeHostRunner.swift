@@ -2990,6 +2990,7 @@ final class ObstacleBridgeHostRunner: @unchecked Sendable {
         // myUDP and WebSocket retain ChannelMux service owners during a lower
         // transport replacement. Rebuilding the whole runtime would stop
         // those TCP owners and close application sockets.
+        // OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_macos_swift_host_runner
         if (Self.stringValue(from: runtimeConfig["overlay_transport"]) ?? "myudp").lowercased() == "myudp",
            let owner = sharedUdpOverlayTransportOwner {
             let result = owner.requestTransportReconnect()

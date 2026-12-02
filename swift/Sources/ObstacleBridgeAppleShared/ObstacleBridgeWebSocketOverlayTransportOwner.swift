@@ -259,6 +259,7 @@ final class ObstacleBridgeWebSocketOverlayTransportOwner: NSObject, URLSessionWe
     /// sockets, so an Admin reconnect must retain its logical epoch and let
     /// the delivery fence replay any unconfirmed records after the resumed
     /// WebSocket is ready.
+    // OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_swift_websocket_reconnect_retains_logical_epoch_before_transport_generation
     func requestTransportReconnect() -> [String: Any] {
         withOwnerQueue {
             guard started, overlayConnected, overlayLayerTransportAdapter != nil else {

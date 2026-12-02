@@ -1726,10 +1726,15 @@ def test_swift_udp_overlay_reconnect_uses_rtt_and_securelink_epoch_reset_like_py
 
 def test_swift_websocket_reconnect_retains_logical_epoch_before_transport_generation() -> None:
     ws_owner = (SHARED_NATIVE_DIR / "ObstacleBridgeWebSocketOverlayTransportOwner.swift").read_text(encoding="utf-8")
+    host_runner = (APP_NATIVE_DIR / "ObstacleBridgeHostRunner.swift").read_text(encoding="utf-8")
+    reconnect = host_runner[host_runner.index("    private func requestReconnect()") : host_runner.index("    private func requestShutdown()")]
     connect_overlay = ws_owner[
         ws_owner.index("    private func connectOverlay(coreCandidateIndex:") : ws_owner.index("    private func connectNetworkWebSocket(")
     ]
 
+    assert "OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_macos_swift_host_runner" in reconnect
+    assert "sharedWebSocketOverlayTransportOwner" in reconnect
+    assert "requestTransportReconnect()" in reconnect
     assert "logicalEpochRetainedForResume" in connect_overlay
     assert "if !logicalEpochRetainedForResume { resetOverlayTransportEpoch(notifyCore: false) }" in connect_overlay
     assert connect_overlay.index("if !logicalEpochRetainedForResume") < connect_overlay.index(
