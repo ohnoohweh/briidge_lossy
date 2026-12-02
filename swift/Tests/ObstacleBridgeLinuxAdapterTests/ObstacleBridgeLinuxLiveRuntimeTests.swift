@@ -351,13 +351,13 @@ struct ObstacleBridgeLinuxLiveRuntimeTests {
         defer { clients.forEach { $0.stop() } }
         clients[0].start()
         let firstDeadline = Date().addingTimeInterval(3)
-        while listener.peers().count != 1, Date() < firstDeadline {
+        while listener.activePeerCount != 1, Date() < firstDeadline {
             Thread.sleep(forTimeInterval: 0.01)
         }
         #expect(listener.activePeerCount == 1)
         clients[1].start()
         let secondDeadline = Date().addingTimeInterval(3)
-        while listener.peers().count != 2, Date() < secondDeadline {
+        while (listener.activePeerCount != 2 || !listener.peers().allSatisfy({ $0.snapshot.authenticated })), Date() < secondDeadline {
             Thread.sleep(forTimeInterval: 0.01)
         }
         #expect(listener.activePeerCount == 2)

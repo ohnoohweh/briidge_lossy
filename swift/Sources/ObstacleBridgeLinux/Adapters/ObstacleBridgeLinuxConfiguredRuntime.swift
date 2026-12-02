@@ -123,7 +123,7 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
         self.secureLink = secureLink
         self.overlayAdapter = nil
         self.secureLinkServer = secureLinkServer
-        self.deliveryFence = secureLinkServer != nil && transport != .myudp ? .init() : nil
+        self.deliveryFence = secureLinkServer != nil ? .init() : nil
         self.snapshot = .init(transport: transport.rawValue, state: "connected", attempts: 1, failureReason: nil)
         lowerSession.onLivenessSample = { [weak self] delayMilliseconds in
             self?.onTransportLivenessSample?(delayMilliseconds)
@@ -137,7 +137,7 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
         self.secureLink = secureLink
         self.overlayAdapter = nil
         self.secureLinkServer = secureLinkServer
-        self.deliveryFence = secureLinkServer != nil && transport != .myudp ? .init() : nil
+        self.deliveryFence = secureLinkServer != nil ? .init() : nil
         self.snapshot = .init(transport: transport.rawValue, state: "connected", attempts: 1, failureReason: nil)
         lowerSession.onLivenessSample = { [weak self] delayMilliseconds in
             self?.onTransportLivenessSample?(delayMilliseconds)
@@ -370,7 +370,16 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
                 // OBSTACLEBRIDGE-CONCURRENCY: serial; test=ObstacleBridgeLinuxRuntimeConfigurationTests
                 if overlayAdapter?.deliveryFenceReadyForBootstrap ?? true,
                    let payload = takeHandshakeDeliveredPayload() { return payload }
-                let payload = try handleReceivedWire(lowerSession.receive())
+                let payload: Data?
+                do {
+                    payload = try handleReceivedWire(lowerSession.receive())
+                } catch ObstacleBridgeSecureLinkPSKClientError.replayedFrame where transport == .myudp {
+                    // The reliable myUDP engine can surface a duplicate
+                    // authenticated delivery-fence acknowledgement while its
+                    // send window drains.  SecureLink correctly rejects the
+                    // duplicate counter; it is not an epoch failure.
+                    continue
+                }
                 // SecureLink rekey controls have no application payload. They
                 // are fully handled by Core above and must not retire a live
                 // receive epoch merely because ChannelMux has nothing to read.
@@ -981,7 +990,11 @@ public final class ObstacleBridgeLinuxConfiguredRuntime {
                 sessionID: coreState.map { $0.sessionID == 0 ? nil : $0.sessionID } ?? nil,
                 pendingRekeySessionID: coreState.map { $0.pendingRekeySessionID == 0 ? nil : $0.pendingRekeySessionID } ?? nil,
                 ready: appReady,
-                authenticated: coreState?.authenticated ?? false,
+                // Listener-owned sessions authenticate with the server role,
+                // whose protocol state is intentionally not exposed through
+                // the client-only Core projection.  Their admission state is
+                // authoritative once the listener completed that handshake.
+                authenticated: coreState?.authenticated ?? (admission.secureLinkState == "authenticated"),
                 applicationSendingBlocked: coreState?.applicationSendingBlocked ?? false,
                 attempts: admission.snapshot.attempts,
                 nextRetryMilliseconds: nil,

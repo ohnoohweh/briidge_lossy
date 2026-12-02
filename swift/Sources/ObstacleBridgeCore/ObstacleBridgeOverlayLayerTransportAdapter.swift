@@ -583,14 +583,14 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
             deliveryFenceSecureLinkSessionID = secureSessionID
             deliveryFenceRuntime.lowerDisconnected()
         }
-        // Address discovery is auxiliary metadata, not an admission gate.
-        // A Python listener with an outer delivery fence waits for this
-        // authenticated PING before it can process normal application flow;
-        // waiting for its address reply here creates a circular dependency
-        // for Swift/iOS peer clients. Send both controls in their appropriate
-        // layers: the address request remains raw while the fence probe is
-        // protected below the ChannelMux boundary.
+        // The address exchange is raw lower-transport control, but the
+        // delivery-fence PING is protected. On a synchronous stream owner,
+        // issuing both together lets the protected exchange overtake the raw
+        // request and leaves the address runtime marked as requested without
+        // an observed endpoint. Complete that exchange before starting the
+        // authenticated outer probe.
         var frames = peerAddressRuntime?.handleTransportConnected() ?? []
+        guard peerAddressRuntime?.clientDiscoveryComplete ?? true else { return frames }
         if deliveryFenceEnabled && !deliveryFenceRuntime.isConnected {
             frames.append(contentsOf: protectFenceRecords(
                 deliveryFenceRuntime.lowerReady(nowNanoseconds: DispatchTime.now().uptimeNanoseconds)
