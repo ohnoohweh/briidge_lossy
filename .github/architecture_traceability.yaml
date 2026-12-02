@@ -41,6 +41,7 @@ ARC-CMP-001:
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_myudp_tcp_service_survives_ten_live_rekeys
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_ws_tcp_stream_survives_reconnect_without_secure_link
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_ws_secure_tcp_stream_resumes_unconfirmed_random_bytes
+    - tests/integration/test_overlay_e2e.py::test_overlay_e2e_myudp_secure_tcp_stream_resumes_unconfirmed_random_bytes
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_tcp_tcp_stream_survives_reconnect
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_quic_tcp_stream_survives_reconnect
     - ios/tests/test_macos_swift_host_runner.py::test_macos_swift_host_runner_myudp_python_tcp_service_survives_ten_rekeys_with_two_clients

@@ -2017,6 +2017,11 @@ class UdpSession(ISession):
         self._on_peer_disconnect_cb: Optional[Callable[[int], None]] = None
         self._on_app_from_peer_bytes: Optional[Callable[[int], None]] = None
         self._on_transport_epoch_change: Optional[Callable[[int], None]] = None
+        # A controlled reconnect is a new protection/delivery epoch, but it
+        # does not replace this UDP socket or its reliable myUDP stream.  The
+        # latter is important: replacing it would discard the identity that
+        # keeps a live ChannelMux TCP service channel resumable.
+        self.connection_epoch = 0
         self._connection_lifecycle = ConnectionLifecycleEmitter()
         self._connection_lifecycle_epoch = 0
 
@@ -2112,6 +2117,32 @@ class UdpSession(ISession):
         self._on_transport_epoch_change = cb
     def set_app_payload_passthrough(self, enabled: bool) -> None:
         self._app_payload_passthrough = bool(enabled)
+
+    def request_reconnect(self) -> bool:
+        """Begin a fresh outer epoch without replacing the live myUDP stream.
+
+        A process restart (the historical Admin reconnect fallback) closes
+        local TCP service sockets.  myUDP's reliable sequence space and UDP
+        endpoint are already a stable lower-session identity, so retain them
+        and ask the outer SecureLink/delivery fence to install a fresh epoch.
+        The immediate idle probe makes the request observable even while the
+        application path is otherwise quiet.
+        """
+        if self._listener_mode or self._proto is None:
+            return False
+        runtime = getattr(self._proto, "_proto_rt", None)
+        if runtime is None or getattr(self._proto, "send_port", None) is None:
+            return False
+        self.connection_epoch += 1
+        if callable(self._on_transport_epoch_change):
+            try:
+                self._on_transport_epoch_change(self.connection_epoch)
+            except Exception:
+                self._log.debug("[UDP/SESSION] reconnect epoch callback failed", exc_info=True)
+                return False
+        with contextlib.suppress(Exception):
+            runtime._send_idle_probe(initial=True)
+        return True
 
 
     def get_metrics(self) -> SessionMetrics:

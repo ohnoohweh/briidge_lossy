@@ -30,7 +30,7 @@ import urllib.request
 import pytest
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / 'src'
@@ -5666,18 +5666,24 @@ def run_case_ws_tcp_stream_survives_reconnect(
     *,
     runtime_mode: str = 'python-python',
     secure_link: bool = False,
+    lower_transport_name: str = 'WebSocket',
+    lower_server_args: Optional[Sequence[str]] = None,
+    lower_client_args: Optional[Sequence[str]] = None,
 ) -> None:
-    """Keep one TCP service stream alive while the client replaces WS.
+    """Keep one TCP service stream alive while the lower transport reconnects.
 
     The request is deliberately made through the supported Admin reconnect
     endpoint, rather than by restarting either bridge process: restarting a
-    process necessarily destroys its local TCP socket. A short WebSocket
-    interruption is recovered within ``--ws-reconnect-grace`` and therefore
-    must not close the ChannelMux TCP channel or lose either direction's
-    ordered bytes.
+    process necessarily destroys its local TCP socket. The lower interruption
+    therefore must not close the ChannelMux TCP channel or lose either
+    direction's ordered bytes.
     """
     case_index = 660
     base_case = CASES['case13_overlay_ws_ipv4_single_peer_concurrent_tcp_channels']
+    if lower_server_args is None:
+        lower_server_args = ['--ws-reconnect-grace', '5']
+    if lower_client_args is None:
+        lower_client_args = ['--overlay-reconnect-retry-delay-ms', '50', '--ws-reconnect-grace', '5']
     case = materialize_case_ports(
         replace(
             base_case,
@@ -5687,17 +5693,14 @@ def run_case_ws_tcp_stream_survives_reconnect(
             ),
             bridge_server_args=_append_args(
                 base_case.bridge_server_args,
-                ['--ws-reconnect-grace', '5'] + (
+                list(lower_server_args) + (
                     ['--secure-link', '--secure-link-mode', 'psk', '--secure-link-psk', 'stream-resume-e2e-psk']
                     if secure_link else ['--secure-link-mode', 'off']
                 ),
             ),
             bridge_client_args=_append_args(
                 base_case.bridge_client_args,
-                [
-                    '--overlay-reconnect-retry-delay-ms', '50',
-                    '--ws-reconnect-grace', '5',
-                ] + (
+                list(lower_client_args) + (
                     ['--secure-link', '--secure-link-mode', 'psk', '--secure-link-psk', 'stream-resume-e2e-psk']
                     if secure_link else ['--secure-link-mode', 'off']
                 ),
@@ -5721,7 +5724,7 @@ def run_case_ws_tcp_stream_survives_reconnect(
             chunk = stream.recv(len(expected) - len(received))
             if not chunk:
                 raise RuntimeError(
-                    'persistent TCP service stream closed during WebSocket recovery '
+                    f'persistent TCP service stream closed during {lower_transport_name} recovery '
                     f'after {len(received)} of {len(expected)} reply bytes'
                 )
             received.extend(chunk)
@@ -5750,7 +5753,7 @@ def run_case_ws_tcp_stream_survives_reconnect(
             # Both phases traverse the same client TCP socket and the same
             # server-origin socket; each echoed response asserts reverse as
             # well as forward delivery.
-            exchange(stream, b'\x01before-ws-reconnect')
+            exchange(stream, b'\x01before-lower-reconnect')
             if secure_link:
                 # A deterministic pseudo-random sequence makes every byte
                 # position observable. Start it immediately before lower
@@ -5764,10 +5767,10 @@ def run_case_ws_tcp_stream_survives_reconnect(
                 int(result.get('requested') or 0) >= 1 or bool(result.get('reconnect_requested'))
             )
             if code != 200 or not accepted:
-                raise RuntimeError(f'WebSocket reconnect request was rejected: code={code} payload={result!r}')
+                raise RuntimeError(f'{lower_transport_name} reconnect request was rejected: code={code} payload={result!r}')
 
             # RTT PONG is the transport's delivery fence. Do not resume the
-            # ordered TCP source until both replacement WebSocket endpoints
+            # ordered TCP source until both replacement lower endpoints
             # have reported a fresh connected RTT state.
             time.sleep(1.1)
             server_proc, client_proc = wait_both_connected(
@@ -5781,19 +5784,19 @@ def run_case_ws_tcp_stream_survives_reconnect(
                     chunk = stream.recv(len(in_transit) - len(received))
                     if not chunk:
                         raise RuntimeError(
-                            'persistent TCP service stream closed while secure WebSocket '
+                            f'persistent TCP service stream closed while secure {lower_transport_name} '
                             f'recovery still owed {len(in_transit) - len(received)} byte(s)'
                         )
                     received.extend(chunk)
                 if bytes(received) != in_transit:
-                    raise RuntimeError('secure WebSocket recovery lost or altered in-transit bytes')
-            exchange(stream, b'\x01after-ws-reconnect')
+                    raise RuntimeError(f'secure {lower_transport_name} recovery lost or altered in-transit bytes')
+            exchange(stream, b'\x01after-lower-reconnect')
 
             received = bounce.received_payloads()
-            expected_requests = [b'\x01before-ws-reconnect']
+            expected_requests = [b'\x01before-lower-reconnect']
             if secure_link:
                 expected_requests.append(in_transit)
-            expected_requests.append(b'\x01after-ws-reconnect')
+            expected_requests.append(b'\x01after-lower-reconnect')
             received_for_comparison = b''.join(received) if secure_link else received
             expected_for_comparison = b''.join(expected_requests) if secure_link else expected_requests
             if received_for_comparison != expected_for_comparison:
@@ -5836,6 +5839,44 @@ def run_case_tcp_tcp_stream_survives_reconnect(log_dir: Path) -> None:
     CASES['case13_overlay_ws_ipv4_single_peer_concurrent_tcp_channels'] = case
     try:
         run_case_ws_tcp_stream_survives_reconnect(log_dir, runtime_mode='python-python')
+    finally:
+        CASES['case13_overlay_ws_ipv4_single_peer_concurrent_tcp_channels'] = original
+
+
+def run_case_myudp_tcp_stream_survives_reconnect(log_dir: Path) -> None:
+    """A myUDP lower reconnect must preserve the established TCP service stream.
+
+    This uses the protected byte-exact proof from the WebSocket qualification:
+    a deterministic record is sent while the old lower epoch is being retired,
+    then the same local TCP socket must receive it byte-for-byte before it can
+    exchange a post-recovery record.
+    """
+    base_case = CASES['case13_overlay_ws_ipv4_single_peer_concurrent_tcp_channels']
+    server_myudp_args = [
+        '--overlay-transport', 'myudp', '--udp-bind', '0.0.0.0',
+        '--udp-own-port', '54341',
+    ]
+    client_myudp_args = [
+        '--overlay-transport', 'myudp', '--udp-bind', '0.0.0.0',
+        '--udp-own-port', '0', '--udp-peer', '127.0.0.1',
+        '--udp-peer-port', '54341', '--overlay-reconnect-retry-delay-ms', '50',
+    ]
+    case = replace(
+        base_case,
+        name='overlay_myudp_tcp_stream_survives_reconnect',
+        bridge_server_args=_append_args(base_case.bridge_server_args, server_myudp_args),
+        bridge_client_args=_append_args(base_case.bridge_client_args, client_myudp_args),
+    )
+    original = CASES['case13_overlay_ws_ipv4_single_peer_concurrent_tcp_channels']
+    CASES['case13_overlay_ws_ipv4_single_peer_concurrent_tcp_channels'] = case
+    try:
+        run_case_ws_tcp_stream_survives_reconnect(
+            log_dir,
+            secure_link=True,
+            lower_transport_name='myUDP',
+            lower_server_args=server_myudp_args,
+            lower_client_args=client_myudp_args,
+        )
     finally:
         CASES['case13_overlay_ws_ipv4_single_peer_concurrent_tcp_channels'] = original
 
@@ -9623,6 +9664,13 @@ def test_overlay_e2e_ws_tcp_stream_survives_reconnect_without_secure_link(runtim
 def test_overlay_e2e_ws_secure_tcp_stream_resumes_unconfirmed_random_bytes(tmp_path: Path) -> None:
     """A new SecureLink epoch replays only byte-exact unconfirmed records."""
     run_case_ws_tcp_stream_survives_reconnect(tmp_path, secure_link=True)
+
+
+@pytest.mark.integration
+@pytest.mark.slow
+def test_overlay_e2e_myudp_secure_tcp_stream_resumes_unconfirmed_random_bytes(tmp_path: Path) -> None:
+    """A myUDP reconnect retains one TCP service stream and exact pending bytes."""
+    run_case_myudp_tcp_stream_survives_reconnect(tmp_path)
 
 
 @pytest.mark.integration

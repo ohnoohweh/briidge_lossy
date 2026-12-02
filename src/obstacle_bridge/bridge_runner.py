@@ -3758,7 +3758,12 @@ class Runner:
     @staticmethod
     def _wrap_delivery_fence(transport_name: str, session: ISession) -> ISession:
         """Place authenticated RTT/delivery above compression and SecureLink."""
-        if transport_name not in {"tcp", "ws", "quic"}:
+        # myUDP keeps one reliable sequence space across a transient UDP
+        # outage.  Its service channels therefore need the same plaintext
+        # delivery fence as resumable stream transports: it preserves local
+        # TCP sockets and replays only records not peer-confirmed after the
+        # replacement SecureLink epoch is authenticated.
+        if transport_name not in {"tcp", "ws", "quic", "myudp"}:
             return session
         from .bridge_delivery_fence import DeliveryFenceSession
         return DeliveryFenceSession(session)
