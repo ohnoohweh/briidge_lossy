@@ -386,6 +386,7 @@ jobs:
         if: matrix.label == 'python-linux-native'
         run: |
           pytest -vv --timeout=180 \
+            --basetemp artifacts/overlay-runtime-python-linux-native/pytest-tmp \
             tests/integration/test_overlay_e2e.py \
             -k linux_native_python_myudp_window_pressure
 
