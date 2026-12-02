@@ -947,6 +947,7 @@ REQ-LIFE-003:
     - tests/integration/test_overlay_e2e.py::test_linux_swift_myudp_reference_peer_uses_delivery_fence
     - tests/unit/test_requirements_unit_gaps.py::test_myudp_bidirectional_sessions_deliver_independent_payloads
     - tests/unit/test_delivery_fence_codec.py::test_delivery_fence_replays_only_unconfirmed_plaintext_after_reconnect
+    - tests/unit/test_delivery_fence_codec.py::test_delivery_fence_reserves_its_envelope_from_the_stream_record_limit
     - tests/unit/test_delivery_fence_codec.py::test_delivery_fence_addresses_initial_listener_probe_to_the_admitted_peer
     - tests/unit/test_delivery_fence_codec.py::test_delivery_fence_routes_colliding_listener_mux_channels_without_exposing_its_envelope
     - tests/integration/test_peer_stack_worker_e2e.py::test_module_entrypoint_supervises_peer_worker
