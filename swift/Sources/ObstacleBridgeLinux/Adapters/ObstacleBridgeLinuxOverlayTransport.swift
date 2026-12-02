@@ -251,6 +251,7 @@ public final class ObstacleBridgeLinuxOverlayTransportClient {
                     exchange: { payload in try datagram.exchange(payload) },
                     send: { payload in _ = try datagram.send(payload) },
                     receive: { try datagram.receive().payload },
+                    bootstrapReceive: { try datagram.receive(bootstrap: true).payload },
                     // The session retains this closure, which in turn retains
                     // the datagram owner for the lifetime of the configured
                     // session.  Keep live myUDP receives on its readiness
@@ -696,6 +697,7 @@ public final class ObstacleBridgeLinuxOverlayTransportSession {
     private let exchangeImpl: (Data) throws -> Data
     private let sendImpl: ((Data) throws -> Void)?
     private let receiveImpl: (() throws -> Data)?
+    private let bootstrapReceiveImpl: (() throws -> Data)?
     private let asyncReceiveImpl: ((@escaping (Result<Data, Error>) -> Void) -> Void)?
     private let probeLivenessImpl: (() throws -> Void)?
     private let protocolStatsImpl: (() -> [String: UInt64])?
@@ -706,10 +708,11 @@ public final class ObstacleBridgeLinuxOverlayTransportSession {
 
     public var onLivenessSample: ((Double) -> Void)?
 
-    init(exchange: @escaping (Data) throws -> Data, send: ((Data) throws -> Void)? = nil, receive: (() throws -> Data)? = nil, asyncReceive: ((@escaping (Result<Data, Error>) -> Void) -> Void)? = nil, probeLiveness: (() throws -> Void)? = nil, protocolStats: (() -> [String: UInt64])? = nil, secureLinkBoundary: ((String) -> Void)? = nil, close: @escaping () -> Void) {
+    init(exchange: @escaping (Data) throws -> Data, send: ((Data) throws -> Void)? = nil, receive: (() throws -> Data)? = nil, bootstrapReceive: (() throws -> Data)? = nil, asyncReceive: ((@escaping (Result<Data, Error>) -> Void) -> Void)? = nil, probeLiveness: (() throws -> Void)? = nil, protocolStats: (() -> [String: UInt64])? = nil, secureLinkBoundary: ((String) -> Void)? = nil, close: @escaping () -> Void) {
         self.exchangeImpl = exchange
         self.sendImpl = send
         self.receiveImpl = receive
+        self.bootstrapReceiveImpl = bootstrapReceive
         self.asyncReceiveImpl = asyncReceive
         self.probeLivenessImpl = probeLiveness
         self.protocolStatsImpl = protocolStats
@@ -735,6 +738,18 @@ public final class ObstacleBridgeLinuxOverlayTransportSession {
         lock.lock(); let isClosed = closed; lock.unlock()
         guard !isClosed, let receiveImpl else { throw ObstacleBridgeLinuxOverlayTransportError.invalidFrame }
         return try receiveImpl()
+    }
+
+    /// Bootstrap is not yet owned by an asynchronous receive source.  myUDP
+    /// supplies a short timer cadence here so its Core handshake can make
+    /// progress without changing the configured steady-state timeout.
+    public func receiveForBootstrap() throws -> Data {
+        lock.lock(); let isClosed = closed; lock.unlock()
+        guard !isClosed else { throw ObstacleBridgeLinuxOverlayTransportError.unexpectedEOF }
+        guard let receive = bootstrapReceiveImpl ?? receiveImpl else {
+            throw ObstacleBridgeLinuxOverlayTransportError.invalidFrame
+        }
+        return try receive()
     }
 
     public var supportsAsyncReceive: Bool { asyncReceiveImpl != nil }

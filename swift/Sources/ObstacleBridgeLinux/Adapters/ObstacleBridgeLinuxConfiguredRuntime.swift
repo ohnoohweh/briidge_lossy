@@ -529,10 +529,11 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
                 while !overlayAdapter.deliveryFenceReadyForBootstrap || (requireDeliveredPayload && delivered.isEmpty) {
                     let wire: Data
                     do {
-                        wire = try lowerSession.receive()
+                        // OBSTACLEBRIDGE-CONCURRENCY: serial; test=ObstacleBridgeLinuxRuntimeConfigurationTests
+                        wire = try lowerSession.receiveForBootstrap()
                         idleReceiveTurns = 0
                     } catch ObstacleBridgeLinuxMyUDPError.ioFailure(let errno)
-                        where (errno == 11 || errno == 35) && idleReceiveTurns < 2 {
+                        where (errno == 11 || errno == 35) && idleReceiveTurns < 8 {
                         // Linux EAGAIN is 11 and Darwin EWOULDBLOCK is 35.
                         // The Linux runtime is also compiled by the macOS
                         // package checks, so avoid platform-specific imports.
