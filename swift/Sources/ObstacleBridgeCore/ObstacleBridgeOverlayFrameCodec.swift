@@ -126,6 +126,8 @@ public enum ObstacleBridgeDeliveryFenceCodec {
     public enum Kind: UInt8, Sendable { case data = 0, ping = 1, pong = 2 }
     public static let magic = Data([0x4f, 0x42, 0x52, 0x54]) // "OBRT"
     public static let version: UInt8 = 1
+    /// magic(4), version(1), kind(1), and sequence(8).
+    public static let headerSize = 14
 
     public static func encodeData(sequence: UInt64, payload: Data) -> Data {
         header(kind: .data, sequence: sequence) + payload
@@ -153,7 +155,7 @@ public enum ObstacleBridgeDeliveryFenceCodec {
                 throw ObstacleBridgeOverlayFrameCodecError.invalidFrame
             }
             let sequence = try reader.readUInt64()
-            let body = try reader.readData(count: wire.count - 14)
+            let body = try reader.readData(count: wire.count - headerSize)
             switch kind {
             case .data: break
             case .ping: guard body.count == 24 else { throw ObstacleBridgeOverlayFrameCodecError.invalidFrame }
@@ -177,7 +179,7 @@ public enum ObstacleBridgeDeliveryFenceCodec {
     }
 
     private static func header(kind: Kind, sequence: UInt64) -> Data {
-        var writer = ObstacleBridgeBinaryWriter(capacity: 14)
+        var writer = ObstacleBridgeBinaryWriter(capacity: headerSize)
         writer.append(magic); writer.append(version); writer.append(kind.rawValue); writer.append(sequence)
         return writer.encoded
     }

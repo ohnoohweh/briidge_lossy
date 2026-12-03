@@ -2987,6 +2987,56 @@ final class ObstacleBridgeHostRunner: @unchecked Sendable {
     }
 
     private func requestReconnect() -> [String: Any] {
+        // myUDP and WebSocket retain ChannelMux service owners during a lower
+        // transport replacement. Rebuilding the whole runtime would stop
+        // those TCP owners and close application sockets.
+        // OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_macos_swift_host_runner
+        if (Self.stringValue(from: runtimeConfig["overlay_transport"]) ?? "myudp").lowercased() == "myudp",
+           let owner = sharedUdpOverlayTransportOwner {
+            let result = owner.requestTransportReconnect()
+            guard result["ok"] as? Bool == true else {
+                return [
+                    "ok": false,
+                    "error": result["reason"] as? String ?? "transport_not_running",
+                    "reconnect_requested": false,
+                    "control_actions": controlActionSnapshot(),
+                ]
+            }
+            let controlActions = recordReconnectControlAction()
+            return [
+                "ok": true,
+                "reconnect_requested": true,
+                "reconnect_supported": true,
+                "restart_embedded": false,
+                "reconnect_mode": "transport_epoch",
+                "preserved_service_channels": true,
+                "control_actions": controlActions,
+                "bootstrap_state": bootstrapState,
+            ]
+        }
+        if (Self.stringValue(from: runtimeConfig["overlay_transport"]) ?? "myudp").lowercased() == "ws",
+           let owner = sharedWebSocketOverlayTransportOwner {
+            let result = owner.requestTransportReconnect()
+            guard result["ok"] as? Bool == true else {
+                return [
+                    "ok": false,
+                    "error": result["reason"] as? String ?? "transport_not_running",
+                    "reconnect_requested": false,
+                    "control_actions": controlActionSnapshot(),
+                ]
+            }
+            let controlActions = recordReconnectControlAction()
+            return [
+                "ok": true,
+                "reconnect_requested": true,
+                "reconnect_supported": true,
+                "restart_embedded": false,
+                "reconnect_mode": "lower_transport_replacement",
+                "preserved_service_channels": true,
+                "control_actions": controlActions,
+                "bootstrap_state": bootstrapState,
+            ]
+        }
         do {
             try reloadRuntimeStateForControlAction()
         } catch {
@@ -3115,9 +3165,13 @@ final class ObstacleBridgeHostRunner: @unchecked Sendable {
                     clientMode: settings.peerHost != nil
                 ),
                 // OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_macos_build_enables_complete_strict_concurrency_for_every_swiftc_product
-                deliveryFenceEnabled: settings.transport != "myudp",
-                transportDelayRotationThresholdMS: ObstacleBridgeRuntimeConfig.doubleValue(from: runtimeConfig["channelmux_transport_delay_threshold_ms"]) ?? 5000.0,
-                transportDelayRotationGrace: (ObstacleBridgeRuntimeConfig.doubleValue(from: runtimeConfig["channelmux_transport_delay_rotation_delay_ms"]) ?? 30000.0) / 1000.0,
+                // myUDP retains its reliable sequence space across a lower
+                // interruption. Match Python by fencing its plaintext
+                // ChannelMux stream above SecureLink as well.
+                deliveryFenceEnabled: true,
+                // OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_macos_build_enables_complete_strict_concurrency_for_every_swiftc_product
+                transportDelayRotationThresholdMS: Double(ObstacleBridgeRuntimeConfig.intValue(from: runtimeConfig["channelmux_transport_delay_threshold_ms"]) ?? 5000),
+                transportDelayRotationGrace: Double(ObstacleBridgeRuntimeConfig.intValue(from: runtimeConfig["channelmux_transport_delay_rotation_delay_ms"]) ?? 30000) / 1000.0,
                 diagnosticSink: { [weak self] level, event, _ in
                     self?.recordOperationalLog(event: event, level: level.name, levelNumber: level.rawValue)
                 }

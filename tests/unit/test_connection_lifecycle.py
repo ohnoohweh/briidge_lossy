@@ -10,7 +10,7 @@ from obstacle_bridge.bridge_connection_lifecycle import (
     ConnectionRotationResult,
     ConnectionState,
 )
-from obstacle_bridge.bridge import BaseFrameV2, UdpSession
+from obstacle_bridge.bridge import BaseFrameV2, PeerProtocol, UdpSession
 from obstacle_bridge.bridge_transport_udp import Protocol, ProtocolRuntime, now_ns
 
 
@@ -91,6 +91,48 @@ class ConnectionLifecycleContractTests(unittest.TestCase):
         self.assertTrue(runtime.refresh_connection_state())
         self.assertEqual(events, [True])
         self.assertTrue(runtime._conn_evt.is_set())
+
+    def test_myudp_runtime_publishes_disconnected_when_udp_transport_is_lost(self) -> None:
+        """A socket-loss callback must release the outer recovery lifecycle."""
+        session = UdpSession(argparse.Namespace(max_inflight=200))
+        events = []
+        session.set_on_connection_lifecycle(events.append)
+        peer_protocol = PeerProtocol(
+            session.inner_session,
+            lambda: None,
+            lambda _payload: None,
+            proto=session._proto_state,
+            on_state_change=session._on_state_change,
+        )
+        runtime = peer_protocol._proto_rt
+        runtime._on_state_change = session._on_state_change
+        session._proto_state.last_rtt_ok_ns = now_ns()
+        self.assertTrue(runtime.refresh_connection_state())
+
+        peer_protocol.connection_lost(None)
+
+        self.assertEqual(
+            [(event.state, event.epoch) for event in events],
+            [(ConnectionState.CONNECTED, 1), (ConnectionState.DISCONNECTED, 1)],
+        )
+        self.assertFalse(runtime._conn_evt.is_set())
+        self.assertFalse(session.is_connected())
+
+    def test_myudp_admin_reconnect_advances_delivery_epoch_without_replacing_socket(self) -> None:
+        session = UdpSession(argparse.Namespace(max_inflight=200))
+        epochs = []
+        probes = []
+        session.set_on_transport_epoch_change(epochs.append)
+        session._listener_mode = False
+        session._proto = types.SimpleNamespace(
+            send_port=object(),
+            _proto_rt=types.SimpleNamespace(_send_idle_probe=lambda *, initial: probes.append(initial)),
+        )
+
+        self.assertTrue(session.request_reconnect())
+        self.assertEqual(session.connection_epoch, 1)
+        self.assertEqual(epochs, [1])
+        self.assertEqual(probes, [True])
 
     def test_myudp_rotation_advances_epoch_until_recovery_or_cycle_exhaustion(self) -> None:
         session = UdpSession(argparse.Namespace(max_inflight=200))

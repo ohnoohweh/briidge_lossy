@@ -144,7 +144,7 @@ public final class ObstacleBridgeLogWorkerSupervisor {
 
     /// Call while lifecycleLock is held. The child inherits only the two
     /// private sockets as standard descriptors; stdout cannot stall the ring.
-    private func launch() throws {
+    private func launch(isRestart: Bool = false) throws {
         let (parentData, childData) = try socketPair(logDatagramSocket)
         let parentLifetime: Int32, childLifetime: Int32
         do { (parentLifetime, childLifetime) = try socketPair(logStreamSocket) }
@@ -197,6 +197,7 @@ public final class ObstacleBridgeLogWorkerSupervisor {
               ready.payload["implementation"] as? String == implementation, child.isRunning else { throw Failure.unavailable }
         stateLock.lock()
         process = child; dataFD = parentData; lifetimeFD = parentLifetime; generation += 1
+        if isRestart { restarts += 1 }
         stateLock.unlock()
         startQueryReceiver(descriptor: parentData)
         adopted = true
@@ -235,8 +236,7 @@ public final class ObstacleBridgeLogWorkerSupervisor {
         guard shouldRecover else { return }
         if let old = retireChild() { old.waitUntilExit() }
         do {
-            try launch()
-            stateLock.lock(); restarts += 1; stateLock.unlock()
+            try launch(isRestart: true)
         } catch {
             stateLock.lock(); failedStarts += 1; nextAttempt = Date().addingTimeInterval(1); stateLock.unlock()
         }

@@ -30,7 +30,7 @@ import urllib.request
 import pytest
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / 'src'
@@ -42,9 +42,10 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 BRIDGE = ROOT / 'ObstacleBridge.py'
 SWIFT_SHARED_NATIVE_DIR = ROOT / 'swift' / 'Sources' / 'ObstacleBridgeAppleShared'
-SWIFT_APP_NATIVE_DIR = ROOT / 'ios' / 'native' / 'ObstacleBridgeApp'
+SWIFT_APP_NATIVE_DIR = ROOT / 'swift' / 'Sources' / 'ObstacleBridgeMacOS'
 SWIFT_HOST_RUNNER_MAIN_SOURCE = SWIFT_APP_NATIVE_DIR / 'ObstacleBridgeHostRunnerMain.swift'
 SWIFT_APP_MAC_RUNNER_SOURCE = SWIFT_APP_NATIVE_DIR / 'ObstacleBridgeHostRunner.swift'
+_swift_host_runner_built_for_test_process = False
 PAYLOAD_IN = b'\x01\x30'
 PAYLOAD_OUT = b'\x02\x30'
 
@@ -515,39 +516,10 @@ class LinuxSwiftSecureLinkPeer:
         if address_request != b'OBPA\x02\x01\x00':
             raise RuntimeError('Linux Swift peer-address request mismatch')
         send(b'OBPA\x02\x02\x04\x7f\x00\x00\x01' + (443).to_bytes(2, 'big'))
-        if self.transport == 'myudp':
-            # myUDP retains its own datagram acknowledgement path.  The outer
-            # fence is reserved for resumable stream transports.
-            counter = 2
-            while not self._closing.is_set():
-                try:
-                    application = receive()
-                except TimeoutError:
-                    continue
-                except (ConnectionResetError, OSError):
-                    return
-                plaintext = ChaCha20Poly1305(client_to_server).decrypt(
-                    b'\0' * 4 + counter.to_bytes(8, 'big'), application[20:], application[:20],
-                )
-                if self.keep_open and not self.mux_echo:
-                    raise RuntimeError('unexpected application payload from idle Linux Swift runtime')
-                reply = (
-                    plaintext[:5] + b'\0\0\0'
-                    if self.mux_echo and len(plaintext) >= 8 and plaintext[:2] == b'O5' and plaintext[5] == 1
-                    else plaintext if self.mux_echo else b'python-e2e:' + plaintext
-                )
-                response = self._header(4, session_id, counter)
-                send(response + ChaCha20Poly1305(server_to_client).encrypt(
-                    b'\0' * 4 + counter.to_bytes(8, 'big'), reply, response,
-                ))
-                counter += 1
-                if not self.mux_echo:
-                    return
-            return
-        # Stream products use the common delivery fence above SecureLink.
-        # This reference peer therefore acknowledges fence probes and returns
-        # fence DATA, rather than treating its envelope as legacy application
-        # traffic. myUDP retains its own lower-layer reliability separately.
+        # Every transport uses the common delivery fence above SecureLink.
+        # myUDP additionally keeps its native datagram acknowledgement path
+        # below this envelope, so the reference peer must process both rather
+        # than treating a fence PING as a legacy application record.
         client_counter = 2
         server_counter = 2
         delivered_client_sequence = 0
@@ -630,6 +602,61 @@ def test_linux_swift_keep_open_peer_accept_poll_exits_cleanly() -> None:
         time.sleep(0.35)
     finally:
         peer.close()
+
+
+def test_linux_swift_myudp_reference_peer_uses_delivery_fence() -> None:
+    """The Linux Python reference peer accepts fenced myUDP after SecureLink."""
+    peer = object.__new__(LinuxSwiftSecureLinkPeer)
+    peer.transport = "myudp"
+    peer.psk = b"linux-swift-myudp-fence"
+    peer.keep_open = False
+    peer.mux_echo = False
+    peer._closing = threading.Event()
+    session_id = 7
+    client_nonce = b"c" * 32
+    server_nonce = bytes(range(32))
+    client_to_server, server_to_client = peer._derive_keys(session_id, client_nonce, server_nonce)
+
+    hello = bytearray(54)
+    hello[:2] = b"\x01\x01"
+    hello[4:12] = session_id.to_bytes(8, "big")
+    hello[20:52] = client_nonce
+    hello[52:54] = b"\x01\x00"
+
+    def protected_client_record(counter: int, plaintext: bytes) -> bytes:
+        header = peer._header(4, session_id, counter)
+        return header + ChaCha20Poly1305(client_to_server).encrypt(
+            b"\0" * 4 + counter.to_bytes(8, "big"), plaintext, header,
+        )
+
+    client_proof_header = peer._header(4, session_id, 1)
+    client_proof = client_proof_header + ChaCha20Poly1305(client_to_server).encrypt(
+        b"\0" * 4 + (1).to_bytes(8, "big"), b"", client_proof_header,
+    )
+    received = iter([
+        bytes(hello),
+        client_proof,
+        b"OBPA\x02\x01\x00",
+        protected_client_record(2, DeliveryFenceCodec.encode_ping(11, 0, 0)),
+        protected_client_record(3, DeliveryFenceCodec.encode_data(1, b"payload")),
+    ])
+    sent: list[bytes] = []
+
+    peer._secure_link_transaction(lambda: next(received), sent.append)
+
+    assert len(sent) == 6
+    decrypted = [
+        ChaCha20Poly1305(server_to_client).decrypt(
+            b"\0" * 4 + counter.to_bytes(8, "big"), wire[20:], wire[:20],
+        )
+        for counter, wire in ((2, sent[3]), (3, sent[4]), (4, sent[5]))
+    ]
+    pong = DeliveryFenceCodec.decode(decrypted[0])
+    data = DeliveryFenceCodec.decode(decrypted[1])
+    acknowledgement = DeliveryFenceCodec.decode(decrypted[2])
+    assert pong is not None and pong[0] == DeliveryFenceCodec.KIND_PONG
+    assert data == (DeliveryFenceCodec.KIND_DATA, 1, b"python-e2e:payload")
+    assert acknowledgement is not None and acknowledgement[0] == DeliveryFenceCodec.KIND_PONG
 
 
 def test_linux_swift_myudp_reference_peer_waits_for_response_drain(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -2558,90 +2585,30 @@ def _normalize_service_specs_cli_args(args: List[str]) -> List[str]:
 
 
 def _compile_mac_host_runner(binary_path: Path) -> None:
-    swiftc = shutil.which('swiftc')
-    if not swiftc:
+    global _swift_host_runner_built_for_test_process
+    if not shutil.which('swiftc'):
         pytest.skip('swiftc is required for mixed Swift/Python overlay tests')
-    command = [
-        swiftc,
-        '-o',
-        str(binary_path),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeAdminAPI.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeAdminAuth.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeAdminAuthPolicy.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeAdminConfigChallenge.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeAdminConfigChallengePolicy.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeAdminConfigSupport.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeConfigSecretPolicy.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeConfigSecretCodec.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeAdminSnapshotSupport.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeAdminWebSupport.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeNativeCrypto.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeChannelMuxCompatibilityCodec.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeSecureLinkPskCodec.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeSecureLinkPskRuntime.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeSecureLinkPskTransportAdapter.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgePeerAddressProtocolRuntime.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeOverlayLayerTransportAdapter.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeDeliveryFenceRuntime.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeMacOSTunHelperService.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeTunHelperContract.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeTunHelperXPCTransport.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeMacOSTunAdapter.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeMacOSTunHelperClient.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeTunPing.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeTunProbeDiagnosticsPolicy.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeTunProbeDiagnosticsSupport.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeTunProbeAddressResolver.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeRuntimeConfig.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeRuntimeConfigPolicy.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeOnboarding.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeWebAdminServer.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeWebAdminLiveTopicPolicy.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeChannelMuxUdpRuntime.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeChannelMuxTcpRuntime.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeChannelMuxTunRuntime.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeChannelMuxTCPTransportOwner.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeUdpOverlayCodec.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeRuntimeMetrics.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeUdpOverlayPeerRuntime.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeUdpOverlayTransportOwner.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeCompressLayerRuntime.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeNativeServiceSpec.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeNativeProxyConnections.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeOverlayConnectionPolicy.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeProxyProtocolPolicy.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeProxyServer.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeOverlayChannelCore.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeAppleOverlayChannelAdapter.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeOverlayConnectionSupport.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeOverlayStackPlanner.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgePeerAddressPolicy.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgePeerAddressResolver.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeBinaryCodec.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgePacketModel.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeChannelMuxFrameCodec.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeOverlayFrameCodec.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeControlChunkCodec.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeServiceCodec.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeMyUDPCodec.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeSecureLinkFrameCodec.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeWebSocketPayloadCodec.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeWebSocketOverlayRuntime.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeWebSocketOverlayTransportOwner.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeTcpOverlayRuntime.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeTcpOverlayTransportOwner.swift'),
-        str(ROOT / 'swift' / 'Sources' / 'ObstacleBridgeCore' / 'ObstacleBridgeQuicOverlayRuntime.swift'),
-        str(SWIFT_SHARED_NATIVE_DIR / 'ObstacleBridgeQuicOverlayTransportOwner.swift'),
-        str(SWIFT_APP_MAC_RUNNER_SOURCE),
-        str(SWIFT_HOST_RUNNER_MAIN_SOURCE),
-    ]
-    completed = subprocess.run(command, capture_output=True, text=True, check=False)
-    if completed.returncode != 0:
-        raise AssertionError(
-            f'swiftc failed with exit code {completed.returncode}:\n'
-            f'STDOUT:\n{completed.stdout}\n'
-            f'STDERR:\n{completed.stderr}'
-        )
+    canonical_binary = ROOT / 'ios' / 'build' / 'macos' / 'ObstacleBridgeHostRunner'
+    build_inputs = list((ROOT / 'swift' / 'Sources').rglob('*.swift'))
+    build_inputs.append(ROOT / 'ios' / 'scripts' / 'build_macos_app.sh')
+    is_current = canonical_binary.is_file() and all(
+        canonical_binary.stat().st_mtime >= source.stat().st_mtime
+        for source in build_inputs
+    )
+    if not _swift_host_runner_built_for_test_process and not is_current:
+        command = [str(ROOT / 'ios' / 'scripts' / 'build_macos_app.sh')]
+        build_env = dict(os.environ)
+        build_env['OBSTACLEBRIDGE_MACOS_HOST_RUNNER_ONLY'] = '1'
+        completed = subprocess.run(command, cwd=ROOT, env=build_env, capture_output=True, text=True, check=False)
+        if completed.returncode != 0:
+            raise AssertionError(
+                f'macOS host-runner build failed with exit code {completed.returncode}:\n'
+                f'STDOUT:\n{completed.stdout}\nSTDERR:\n{completed.stderr}'
+            )
+        _swift_host_runner_built_for_test_process = True
+    if not canonical_binary.is_file():
+        raise AssertionError(f'canonical macOS host runner was not produced: {canonical_binary}')
+    shutil.copy2(canonical_binary, binary_path)
 
 
 def _write_mac_host_runner_build_info(binary_path: Path) -> None:
@@ -4818,8 +4785,12 @@ def _status_transport_runtime(doc: Optional[dict]) -> dict:
     if not isinstance(runtime, dict):
         return {}
     kind = str(runtime.get('kind') or '').strip().lower()
-    if kind and isinstance(runtime.get(kind), dict):
-        return runtime.get(kind) or {}
+    # The portable Admin schema uses ``websocket`` as the WebSocket runtime
+    # object name while its transport discriminator remains ``ws``.  Resolve
+    # that deliberate public alias before falling back to the raw envelope.
+    key = 'websocket' if kind in {'ws', 'websocket'} else kind
+    if key and isinstance(runtime.get(key), dict):
+        return runtime.get(key) or {}
     return {}
 
 
@@ -5375,10 +5346,23 @@ def run_case_myudp_delay_loss(
             return
 
         if loss_case.tcp_application_stream:
-            # The Linux-native client publishes local TCP services after the
-            # overlay readiness transition.  Wait for the real bind before
-            # issuing concurrent max-size records.
-            wait_tcp_listen(loopback_v4, client_probe_port, timeout=12.0)
+            # A TCP connect/close readiness probe creates a real ChannelMux
+            # channel.  In the native myUDP window-pressure case that extra
+            # channel races the workload's first five channels and makes the
+            # test measure probe teardown rather than bounded data draining.
+            # The native Admin snapshot exposes the owner-confirmed listener
+            # row, so use it to prove the bind without introducing traffic.
+            if runtime_mode == 'python-server-linux-native-client':
+                wait_connection_rows(
+                    client_admin,
+                    'tcp',
+                    local_port=client_probe_port,
+                    state='listening',
+                    timeout=12.0,
+                    label='native myudp listener',
+                )
+            else:
+                wait_tcp_listen(loopback_v4, client_probe_port, timeout=12.0)
 
         phase('4. Execute bidirectional app probes across the delayed/lossy myudp overlay')
         if loss_case.name == 'tc5_concurrent_bidir':
@@ -5665,19 +5649,28 @@ def run_case_ws_tcp_stream_survives_reconnect(
     log_dir: Path,
     *,
     runtime_mode: str = 'python-python',
+    case_index: int = 660,
     secure_link: bool = False,
+    lower_transport_name: str = 'WebSocket',
+    lower_server_args: Optional[Sequence[str]] = None,
+    lower_client_args: Optional[Sequence[str]] = None,
 ) -> None:
-    """Keep one TCP service stream alive while the client replaces WS.
+    """Keep one TCP service stream alive while the lower transport reconnects.
 
     The request is deliberately made through the supported Admin reconnect
     endpoint, rather than by restarting either bridge process: restarting a
-    process necessarily destroys its local TCP socket. A short WebSocket
-    interruption is recovered within ``--ws-reconnect-grace`` and therefore
-    must not close the ChannelMux TCP channel or lose either direction's
-    ordered bytes.
+    process necessarily destroys its local TCP socket. The lower interruption
+    therefore must not close the ChannelMux TCP channel or lose either
+    direction's ordered bytes.
     """
-    case_index = 660
     base_case = CASES['case13_overlay_ws_ipv4_single_peer_concurrent_tcp_channels']
+    if lower_server_args is None:
+        lower_server_args = ['--ws-reconnect-grace', '5']
+    if lower_client_args is None:
+        lower_client_args = [
+            '--overlay-reconnect-retry-delay-ms', '50', '--ws-reconnect-grace', '5',
+            '--ws-proxy-mode', 'off',
+        ]
     case = materialize_case_ports(
         replace(
             base_case,
@@ -5687,17 +5680,14 @@ def run_case_ws_tcp_stream_survives_reconnect(
             ),
             bridge_server_args=_append_args(
                 base_case.bridge_server_args,
-                ['--ws-reconnect-grace', '5'] + (
+                list(lower_server_args) + (
                     ['--secure-link', '--secure-link-mode', 'psk', '--secure-link-psk', 'stream-resume-e2e-psk']
                     if secure_link else ['--secure-link-mode', 'off']
                 ),
             ),
             bridge_client_args=_append_args(
                 base_case.bridge_client_args,
-                [
-                    '--overlay-reconnect-retry-delay-ms', '50',
-                    '--ws-reconnect-grace', '5',
-                ] + (
+                list(lower_client_args) + (
                     ['--secure-link', '--secure-link-mode', 'psk', '--secure-link-psk', 'stream-resume-e2e-psk']
                     if secure_link else ['--secure-link-mode', 'off']
                 ),
@@ -5721,7 +5711,7 @@ def run_case_ws_tcp_stream_survives_reconnect(
             chunk = stream.recv(len(expected) - len(received))
             if not chunk:
                 raise RuntimeError(
-                    'persistent TCP service stream closed during WebSocket recovery '
+                    f'persistent TCP service stream closed during {lower_transport_name} recovery '
                     f'after {len(received)} of {len(expected)} reply bytes'
                 )
             received.extend(chunk)
@@ -5738,6 +5728,19 @@ def run_case_ws_tcp_stream_survives_reconnect(
         )
         server_name, server_cmd, server_env, server_admin = server_spec
         client_name, client_cmd, client_env, client_admin = client_spec
+        # The generated test config is applied after CLI defaults.  Preserve
+        # direct loopback WebSocket qualification even when the host process
+        # inherits a corporate HTTP proxy environment.
+        client_env = {
+            **client_env,
+            'NO_PROXY': '127.0.0.1,localhost',
+            'no_proxy': '127.0.0.1,localhost',
+            'HTTP_PROXY': '', 'http_proxy': '',
+            'HTTPS_PROXY': '', 'https_proxy': '',
+            'ALL_PROXY': '', 'all_proxy': '',
+            'WS_PROXY': '', 'ws_proxy': '',
+            'WSS_PROXY': '', 'wss_proxy': '',
+        }
         server_proc = start_proc(server_name, server_cmd, log_dir, env_extra=server_env, admin_port=server_admin)
         client_proc = start_proc(client_name, client_cmd, log_dir, env_extra=client_env, admin_port=client_admin)
         wait_admin_up(server_proc.admin_port or 0, timeout=10.0)
@@ -5750,7 +5753,7 @@ def run_case_ws_tcp_stream_survives_reconnect(
             # Both phases traverse the same client TCP socket and the same
             # server-origin socket; each echoed response asserts reverse as
             # well as forward delivery.
-            exchange(stream, b'\x01before-ws-reconnect')
+            exchange(stream, b'\x01before-lower-reconnect')
             if secure_link:
                 # A deterministic pseudo-random sequence makes every byte
                 # position observable. Start it immediately before lower
@@ -5764,10 +5767,10 @@ def run_case_ws_tcp_stream_survives_reconnect(
                 int(result.get('requested') or 0) >= 1 or bool(result.get('reconnect_requested'))
             )
             if code != 200 or not accepted:
-                raise RuntimeError(f'WebSocket reconnect request was rejected: code={code} payload={result!r}')
+                raise RuntimeError(f'{lower_transport_name} reconnect request was rejected: code={code} payload={result!r}')
 
             # RTT PONG is the transport's delivery fence. Do not resume the
-            # ordered TCP source until both replacement WebSocket endpoints
+            # ordered TCP source until both replacement lower endpoints
             # have reported a fresh connected RTT state.
             time.sleep(1.1)
             server_proc, client_proc = wait_both_connected(
@@ -5781,19 +5784,19 @@ def run_case_ws_tcp_stream_survives_reconnect(
                     chunk = stream.recv(len(in_transit) - len(received))
                     if not chunk:
                         raise RuntimeError(
-                            'persistent TCP service stream closed while secure WebSocket '
+                            f'persistent TCP service stream closed while secure {lower_transport_name} '
                             f'recovery still owed {len(in_transit) - len(received)} byte(s)'
                         )
                     received.extend(chunk)
                 if bytes(received) != in_transit:
-                    raise RuntimeError('secure WebSocket recovery lost or altered in-transit bytes')
-            exchange(stream, b'\x01after-ws-reconnect')
+                    raise RuntimeError(f'secure {lower_transport_name} recovery lost or altered in-transit bytes')
+            exchange(stream, b'\x01after-lower-reconnect')
 
             received = bounce.received_payloads()
-            expected_requests = [b'\x01before-ws-reconnect']
+            expected_requests = [b'\x01before-lower-reconnect']
             if secure_link:
                 expected_requests.append(in_transit)
-            expected_requests.append(b'\x01after-ws-reconnect')
+            expected_requests.append(b'\x01after-lower-reconnect')
             received_for_comparison = b''.join(received) if secure_link else received
             expected_for_comparison = b''.join(expected_requests) if secure_link else expected_requests
             if received_for_comparison != expected_for_comparison:
@@ -5836,6 +5839,51 @@ def run_case_tcp_tcp_stream_survives_reconnect(log_dir: Path) -> None:
     CASES['case13_overlay_ws_ipv4_single_peer_concurrent_tcp_channels'] = case
     try:
         run_case_ws_tcp_stream_survives_reconnect(log_dir, runtime_mode='python-python')
+    finally:
+        CASES['case13_overlay_ws_ipv4_single_peer_concurrent_tcp_channels'] = original
+
+
+def run_case_myudp_tcp_stream_survives_reconnect(
+    log_dir: Path,
+    *,
+    runtime_mode: str = 'python-python',
+    case_index: int = 660,
+) -> None:
+    """A myUDP lower reconnect must preserve the established TCP service stream.
+
+    This uses the protected byte-exact proof from the WebSocket qualification:
+    a deterministic record is sent while the old lower epoch is being retired,
+    then the same local TCP socket must receive it byte-for-byte before it can
+    exchange a post-recovery record.
+    """
+    base_case = CASES['case13_overlay_ws_ipv4_single_peer_concurrent_tcp_channels']
+    server_myudp_args = [
+        '--overlay-transport', 'myudp', '--udp-bind', '0.0.0.0',
+        '--udp-own-port', '54341',
+    ]
+    client_myudp_args = [
+        '--overlay-transport', 'myudp', '--udp-bind', '0.0.0.0',
+        '--udp-own-port', '0', '--udp-peer', '127.0.0.1',
+        '--udp-peer-port', '54341', '--overlay-reconnect-retry-delay-ms', '50',
+    ]
+    case = replace(
+        base_case,
+        name='overlay_myudp_tcp_stream_survives_reconnect',
+        bridge_server_args=_append_args(base_case.bridge_server_args, server_myudp_args),
+        bridge_client_args=_append_args(base_case.bridge_client_args, client_myudp_args),
+    )
+    original = CASES['case13_overlay_ws_ipv4_single_peer_concurrent_tcp_channels']
+    CASES['case13_overlay_ws_ipv4_single_peer_concurrent_tcp_channels'] = case
+    try:
+        run_case_ws_tcp_stream_survives_reconnect(
+            log_dir,
+            runtime_mode=runtime_mode,
+            case_index=case_index,
+            secure_link=True,
+            lower_transport_name='myUDP',
+            lower_server_args=server_myudp_args,
+            lower_client_args=client_myudp_args,
+        )
     finally:
         CASES['case13_overlay_ws_ipv4_single_peer_concurrent_tcp_channels'] = original
 
@@ -9620,9 +9668,75 @@ def test_overlay_e2e_ws_tcp_stream_survives_reconnect_without_secure_link(runtim
 
 @pytest.mark.integration
 @pytest.mark.slow
-def test_overlay_e2e_ws_secure_tcp_stream_resumes_unconfirmed_random_bytes(tmp_path: Path) -> None:
-    """A new SecureLink epoch replays only byte-exact unconfirmed records."""
-    run_case_ws_tcp_stream_survives_reconnect(tmp_path, secure_link=True)
+@pytest.mark.parametrize(
+    'runtime_mode',
+    [
+        pytest.param('python-python', id='python-client'),
+        pytest.param('python-server-swift-client', id='swift-client'),
+        pytest.param('python-server-linux-native-client', id='linux-swift-client'),
+    ],
+)
+def test_overlay_e2e_ws_secure_tcp_stream_resumes_unconfirmed_random_bytes(
+    runtime_mode: str,
+    tmp_path: Path,
+) -> None:
+    """Python and Swift clients retain exact TCP bytes through WS recovery."""
+    if runtime_mode == 'python-server-swift-client':
+        _require_macos_swift_host_runner()
+    if runtime_mode == 'python-server-linux-native-client':
+        if not sys.platform.startswith('linux'):
+            pytest.skip('Linux Swift process E2E coverage requires Linux')
+        if not shutil.which('swift'):
+            pytest.skip('Linux Swift process E2E coverage requires swift on PATH')
+    # Keep the macOS Network.framework listener away from the cleartext
+    # reconnect case while its previous TCP endpoint remains in TIME_WAIT.
+    case_index = {
+        'python-python': 672,
+        'python-server-swift-client': 676,
+        'python-server-linux-native-client': 680,
+    }[runtime_mode]
+    run_case_ws_tcp_stream_survives_reconnect(
+        tmp_path,
+        runtime_mode=runtime_mode,
+        case_index=case_index,
+        secure_link=True,
+    )
+
+
+@pytest.mark.integration
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    "runtime_mode",
+    [
+        pytest.param("python-python", id="python-client"),
+        pytest.param("python-server-swift-client", id="swift-client"),
+        pytest.param("python-server-linux-native-client", id="linux-swift-client"),
+    ],
+)
+def test_overlay_e2e_myudp_secure_tcp_stream_resumes_unconfirmed_random_bytes(
+    runtime_mode: str,
+    tmp_path: Path,
+) -> None:
+    """Python listener and Python/Swift peers retain TCP bytes through myUDP recovery."""
+    if runtime_mode == "python-server-swift-client":
+        _require_macos_swift_host_runner()
+    if runtime_mode == "python-server-linux-native-client":
+        if not sys.platform.startswith("linux"):
+            pytest.skip("Linux Swift process E2E coverage requires Linux")
+        if not shutil.which("swift"):
+            pytest.skip("Linux Swift process E2E coverage requires swift on PATH")
+    # Each parameter owns separate Admin ports: Network.framework does not
+    # reuse a just-closed listener port while the preceding Python case is in
+    # TIME_WAIT.
+    run_case_myudp_tcp_stream_survives_reconnect(
+        tmp_path,
+        runtime_mode=runtime_mode,
+        case_index={
+            "python-python": 660,
+            "python-server-swift-client": 664,
+            "python-server-linux-native-client": 668,
+        }[runtime_mode],
+    )
 
 
 @pytest.mark.integration
@@ -14575,6 +14689,15 @@ def test_overlay_e2e_try_get_status_uses_registered_admin_loopback_host(monkeypa
 
 def test_overlay_e2e_status_state_accepts_linux_native_schema() -> None:
     assert status_state({'transport_state': 'connected', 'peer': {'state': 'connected'}}) == 'CONNECTED'
+
+
+def test_overlay_e2e_status_state_accepts_swift_websocket_runtime_schema() -> None:
+    assert status_state({
+        'transport_runtime': {
+            'kind': 'ws',
+            'websocket': {'overlay_connected': True},
+        },
+    }) == 'CONNECTED'
 
 
 def test_overlay_e2e_peer_endpoint_text_accepts_linux_native_schema() -> None:

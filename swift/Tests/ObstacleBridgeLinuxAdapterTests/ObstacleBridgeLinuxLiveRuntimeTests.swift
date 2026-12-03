@@ -12,7 +12,7 @@ import ObstacleBridgeCore
 
 @Suite(.serialized)
 struct ObstacleBridgeLinuxLiveRuntimeTests {
-    @Test func secureLinkReservesItsEncapsulationOverheadFromChannelMuxBudget() {
+    @Test func outerLayersReserveTheirEncapsulationOverheadFromChannelMuxBudget() {
         let plain = ObstacleBridgeLinuxRuntimeConfiguration(
             transport: .myudp, host: "127.0.0.1", port: 9
         )
@@ -26,8 +26,8 @@ struct ObstacleBridgeLinuxLiveRuntimeTests {
             channelMuxMaximumApplicationPayload: 160
         )
 
-        #expect(plain.channelMuxMaximumApplicationPayload == 65_535)
-        #expect(protected.channelMuxMaximumApplicationPayload == 65_499)
+        #expect(plain.channelMuxMaximumApplicationPayload == 65_521)
+        #expect(protected.channelMuxMaximumApplicationPayload == 65_485)
         #expect(protectedSmall.channelMuxMaximumApplicationPayload == 160)
     }
 
@@ -351,13 +351,13 @@ struct ObstacleBridgeLinuxLiveRuntimeTests {
         defer { clients.forEach { $0.stop() } }
         clients[0].start()
         let firstDeadline = Date().addingTimeInterval(3)
-        while listener.peers().count != 1, Date() < firstDeadline {
+        while listener.activePeerCount != 1, Date() < firstDeadline {
             Thread.sleep(forTimeInterval: 0.01)
         }
         #expect(listener.activePeerCount == 1)
         clients[1].start()
         let secondDeadline = Date().addingTimeInterval(3)
-        while listener.peers().count != 2, Date() < secondDeadline {
+        while (listener.activePeerCount != 2 || !listener.peers().allSatisfy({ $0.snapshot.authenticated })), Date() < secondDeadline {
             Thread.sleep(forTimeInterval: 0.01)
         }
         #expect(listener.activePeerCount == 2)
@@ -667,7 +667,6 @@ struct ObstacleBridgeLinuxLiveRuntimeTests {
         #expect(connected.wait(timeout: .now() + 3) == .success)
         #expect(waitUntil { runtime.status().receiveLoopState == "running" })
         #expect(runtime.status().receiveEpoch == runtime.configuredRuntime.connectionEpoch)
-        #expect(waitUntil { runtime.status().receivedFrames >= 1 })
         runtime.stop()
         #expect(runtime.status().receiveLoopState == "stopped")
         #expect(runtime.status().receiveQueueDepth == 0)

@@ -5,3 +5,4 @@ python scripts/check_readme_testing_guard.py --staged
 python scripts/check_requirements_guard.py --staged
 python scripts/check_swift_shared_parity_guard.py --staged
 python scripts/check_swift_memory_safety_guard.py --staged
+python scripts/check_runtime_option_type_matrix.py

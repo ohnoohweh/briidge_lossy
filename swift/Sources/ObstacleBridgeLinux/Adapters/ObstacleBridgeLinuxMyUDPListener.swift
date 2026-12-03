@@ -341,6 +341,18 @@ public final class ObstacleBridgeLinuxMyUDPPSKListener {
         }
         lock.unlock()
         if box.authenticated {
+            // OBSTACLEBRIDGE-CONCURRENCY: lock; test=myudpForegroundOwnerRetainsDistinctAuthenticatedPeerProjections
+            // myUDP may retransmit the initial SecureLink handshake while
+            // its reliable send window drains.  Those CLIENT_HELLO and
+            // CLIENT_PROOF records have already been consumed by this
+            // listener; forwarding a duplicate into the authenticated
+            // ChannelMux child makes it look like malformed application
+            // traffic and retires an otherwise healthy peer.
+            if record.payload.count >= 2,
+               record.payload[0] == 1,
+               (record.payload[1] == 1 || record.payload[1] == 3) {
+                return
+            }
             let endpoint = Self.endpoint(from: record.peerIdentity)
             let peerAddress = box.peerAddressRuntime.handleInboundFrame(
                 record.payload,

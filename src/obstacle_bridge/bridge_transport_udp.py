@@ -265,13 +265,25 @@ class ProtocolRuntime:
             loop = asyncio.get_running_loop()
             self._tick_task = loop.create_task(self._tick())
     def detach(self):
+        # An asyncio UDP transport can be retired independently of the
+        # periodic liveness tick.  Do not silently drop that edge: otherwise
+        # an already-connected peer continues to report stale RTT readiness
+        # and the outer ChannelMux never starts its recovery lifecycle.
+        was_connected = self._conn_state or self.proto.is_connected()
         if self._tick_task:
             self._tick_task.cancel()
             self._tick_task = None
-        self._send_fn = None
-        self._on_state_change = None
         self._conn_evt.clear()
         self._conn_state = False
+        self._next_probe_due_ns = 0
+        self.proto.last_rtt_ok_ns = 0
+        if was_connected and callable(self._on_state_change):
+            try:
+                self._on_state_change(False)
+            except Exception:
+                pass
+        self._send_fn = None
+        self._on_state_change = None
     async def wait_connected(self, timeout=None):
         if self.proto.is_connected():
             return True
@@ -2005,6 +2017,11 @@ class UdpSession(ISession):
         self._on_peer_disconnect_cb: Optional[Callable[[int], None]] = None
         self._on_app_from_peer_bytes: Optional[Callable[[int], None]] = None
         self._on_transport_epoch_change: Optional[Callable[[int], None]] = None
+        # A controlled reconnect is a new protection/delivery epoch, but it
+        # does not replace this UDP socket or its reliable myUDP stream.  The
+        # latter is important: replacing it would discard the identity that
+        # keeps a live ChannelMux TCP service channel resumable.
+        self.connection_epoch = 0
         self._connection_lifecycle = ConnectionLifecycleEmitter()
         self._connection_lifecycle_epoch = 0
 
@@ -2100,6 +2117,32 @@ class UdpSession(ISession):
         self._on_transport_epoch_change = cb
     def set_app_payload_passthrough(self, enabled: bool) -> None:
         self._app_payload_passthrough = bool(enabled)
+
+    def request_reconnect(self) -> bool:
+        """Begin a fresh outer epoch without replacing the live myUDP stream.
+
+        A process restart (the historical Admin reconnect fallback) closes
+        local TCP service sockets.  myUDP's reliable sequence space and UDP
+        endpoint are already a stable lower-session identity, so retain them
+        and ask the outer SecureLink/delivery fence to install a fresh epoch.
+        The immediate idle probe makes the request observable even while the
+        application path is otherwise quiet.
+        """
+        if self._listener_mode or self._proto is None:
+            return False
+        runtime = getattr(self._proto, "_proto_rt", None)
+        if runtime is None or getattr(self._proto, "send_port", None) is None:
+            return False
+        self.connection_epoch += 1
+        if callable(self._on_transport_epoch_change):
+            try:
+                self._on_transport_epoch_change(self.connection_epoch)
+            except Exception:
+                self._log.debug("[UDP/SESSION] reconnect epoch callback failed", exc_info=True)
+                return False
+        with contextlib.suppress(Exception):
+            runtime._send_idle_probe(initial=True)
+        return True
 
 
     def get_metrics(self) -> SessionMetrics:

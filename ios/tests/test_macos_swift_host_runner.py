@@ -257,7 +257,7 @@ def test_macos_host_runner_projects_shared_runtime_metrics() -> None:
     assert "OBSTACLEBRIDGE-CONCURRENCY: serial; test=projectsPythonCompatibleBoundedMemoryMetrics" in source
     assert "ObstacleBridgeRuntimeHealthRing" not in source
     assert '"runtime_health_recent_records"' not in source
-    assert 'deliveryFenceEnabled: settings.transport != "myudp"' in source
+    assert 'deliveryFenceEnabled: true' in source
 
 
 def test_macos_runtime_metrics_keep_atomic_leaf_boundaries() -> None:
@@ -1720,16 +1720,21 @@ def test_swift_udp_overlay_reconnect_uses_rtt_and_securelink_epoch_reset_like_py
     assert "defaultTransportDelayRotationGrace: TimeInterval = 30.0" in overlay_adapter
     assert "let transportDelayRotationGrace: TimeInterval" in overlay_adapter
     host_runner = (APP_NATIVE_DIR / "ObstacleBridgeHostRunner.swift").read_text(encoding="utf-8")
-    assert 'runtimeConfig["channelmux_transport_delay_threshold_ms"]' in host_runner
-    assert 'runtimeConfig["channelmux_transport_delay_rotation_delay_ms"]' in host_runner
+    assert 'ObstacleBridgeRuntimeConfig.intValue(from: runtimeConfig["channelmux_transport_delay_threshold_ms"])' in host_runner
+    assert 'ObstacleBridgeRuntimeConfig.intValue(from: runtimeConfig["channelmux_transport_delay_rotation_delay_ms"])' in host_runner
 
 
 def test_swift_websocket_reconnect_retains_logical_epoch_before_transport_generation() -> None:
     ws_owner = (SHARED_NATIVE_DIR / "ObstacleBridgeWebSocketOverlayTransportOwner.swift").read_text(encoding="utf-8")
+    host_runner = (APP_NATIVE_DIR / "ObstacleBridgeHostRunner.swift").read_text(encoding="utf-8")
+    reconnect = host_runner[host_runner.index("    private func requestReconnect()") : host_runner.index("    private func requestShutdown()")]
     connect_overlay = ws_owner[
         ws_owner.index("    private func connectOverlay(coreCandidateIndex:") : ws_owner.index("    private func connectNetworkWebSocket(")
     ]
 
+    assert "OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_macos_swift_host_runner" in reconnect
+    assert "sharedWebSocketOverlayTransportOwner" in reconnect
+    assert "requestTransportReconnect()" in reconnect
     assert "logicalEpochRetainedForResume" in connect_overlay
     assert "if !logicalEpochRetainedForResume { resetOverlayTransportEpoch(notifyCore: false) }" in connect_overlay
     assert connect_overlay.index("if !logicalEpochRetainedForResume") < connect_overlay.index(
@@ -1858,6 +1863,20 @@ def test_swift_udp_status_reports_inflight_separately_from_buffered_frames() -> 
     assert "static func overlayMaxInflight(from payload: [String: Any]) -> Int" in runtime_config
     assert "maxInFlight: ObstacleBridgeRuntimeConfig.overlayMaxInflight(from: settings.runtimeConfig)" in packet_tunnel
     assert "maxInFlight: ObstacleBridgeRuntimeConfig.overlayMaxInflight(from: runtimeConfig)" in host_runner
+
+
+def test_swift_runtime_config_keeps_component_log_levels_concrete() -> None:
+    runtime_config = (SHARED_NATIVE_DIR / "ObstacleBridgeRuntimeConfig.swift").read_text(encoding="utf-8")
+    runtime_policy = (CORE_SWIFT_DIR / "ObstacleBridgeRuntimeConfigPolicy.swift").read_text(encoding="utf-8")
+
+    assert 'payload["log_proxy_provider"] = "WARNING"' in runtime_config
+    assert 'payload["proxy_provider_worker_native_executable"] = NSNull()' in runtime_config
+    assert 'schemaItem(key: "log_file", description: "Optional debug log file path; null disables file logging.", defaultValue: NSNull())' in runtime_policy
+    assert 'schemaItem(key: "ws_peer", description: "Optional remote WebSocket peer host", defaultValue: NSNull())' in runtime_policy
+    assert 'schemaItem(key: "proxy_provider_worker_native_executable", description: "Optional private native proxy worker executable.", defaultValue: NSNull())' in runtime_policy
+    assert 'key: "log_channel_mux"' in runtime_policy
+    assert 'defaultValue: "WARNING"' in runtime_policy
+    assert "private static func loggingLevelValue" in runtime_policy
 
 
 def test_swift_peer_status_includes_direct_tun_throttle_for_single_peer_mode() -> None:

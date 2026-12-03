@@ -1486,9 +1486,13 @@ class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                     clientMode: settings.peerHost != nil
                 ),
                 // OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_ios_strict_concurrency_build_requires_zero_diagnostics
-                deliveryFenceEnabled: settings.transport != "myudp",
-                transportDelayRotationThresholdMS: ObstacleBridgeRuntimeConfig.doubleValue(from: payload["channelmux_transport_delay_threshold_ms"]) ?? 5000.0,
-                transportDelayRotationGrace: (ObstacleBridgeRuntimeConfig.doubleValue(from: payload["channelmux_transport_delay_rotation_delay_ms"]) ?? 30000.0) / 1000.0,
+                // myUDP needs the same protected delivery fence as Python so
+                // a Swift/iOS peer can complete the listener's readiness
+                // probe and retain TCP streams through a reconnect.
+                deliveryFenceEnabled: true,
+                // OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_ios_strict_concurrency_build_requires_zero_diagnostics
+                transportDelayRotationThresholdMS: Double(ObstacleBridgeRuntimeConfig.intValue(from: payload["channelmux_transport_delay_threshold_ms"]) ?? 5000),
+                transportDelayRotationGrace: Double(ObstacleBridgeRuntimeConfig.intValue(from: payload["channelmux_transport_delay_rotation_delay_ms"]) ?? 30000) / 1000.0,
                 diagnosticSink: { [weak self] level, event, fields in
                     self?.recordNativeRuntimeDiagnostic(level: level, event: event, fields: fields)
                 }
@@ -2461,6 +2465,19 @@ extension PacketTunnelProvider: ObstacleBridgeAdminAPIStateProvider {
     }
 
     func adminRequestReconnect() -> [String: Any] {
+        // A myUDP reconnect must not recreate the packet-tunnel runtime: that
+        // tears down its ChannelMux owner and closes all local TCP services.
+        if let result = swiftSimpleUDPPeerBridge?.requestTransportReconnect(),
+           result["ok"] as? Bool == true {
+            return [
+                "ok": true,
+                "reconnect_requested": true,
+                "reconnect_supported": true,
+                "restart_embedded": false,
+                "reconnect_mode": "transport_epoch",
+                "preserved_service_channels": true,
+            ]
+        }
         scheduleEmbeddedRuntimeReload(action: "reconnect")
         return [
             "ok": true,
@@ -4066,6 +4083,15 @@ private final class SwiftSimpleUDPPeerBridge: @unchecked Sendable {
                 return quicOverlayTransportOwner.requestSecureLinkRekey()
             }
             return ["ok": false, "reason": "transport_unavailable"]
+        }
+    }
+
+    func requestTransportReconnect() -> [String: Any]? {
+        withState {
+            guard settings.runtimeMode == "swift_udp", let udpOverlayTransportOwner else {
+                return nil
+            }
+            return udpOverlayTransportOwner.requestTransportReconnect()
         }
     }
 

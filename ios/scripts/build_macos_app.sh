@@ -36,12 +36,8 @@ APP_ICON_MASTER_PNG="${IOS_DIR}/resources/obstaclebridge-icon-master.png"
 APP_ICON_FALLBACK_PNG="${IOS_DIR}/resources/obstaclebridge-icon-1024.png"
 
 cleanup_macos_metadata() {
-  local path=""
-  for path in "${REPO_ROOT}/.DS_Store" "${IOS_DIR}/.DS_Store"; do
-    if [ -f "${path}" ]; then
-      rm -f "${path}"
-    fi
-  done
+  # A build must never remove user-owned Finder metadata from the repository
+  # checkout. Restrict cleanup to the build output it owns.
   find "${BUILD_DIR}" -name '.DS_Store' -delete 2>/dev/null || true
 }
 
@@ -225,6 +221,11 @@ echo "[build_macos_app] compiling macOS Swift host runner"
   "${REPO_ROOT}/swift/Sources/ObstacleBridgeMacOS/ObstacleBridgeNativeAdminMacOSService.swift" \
   "${REPO_ROOT}/swift/Sources/ObstacleBridgeMacOS/ObstacleBridgeNativePeerWorker.swift" \
   "${REPO_ROOT}/swift/Sources/ObstacleBridgeMacOS/ObstacleBridgeHostRunnerMain.swift"
+
+if [ "${OBSTACLEBRIDGE_MACOS_HOST_RUNNER_ONLY:-0}" = "1" ]; then
+  echo "[build_macos_app] host-runner-only build complete"
+  exit 0
+fi
 
 echo "[build_macos_app] compiling macOS TUN privileged helper skeleton"
 "${SWIFTC_CMD}" \

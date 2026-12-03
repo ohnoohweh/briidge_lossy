@@ -127,7 +127,13 @@ class DeliveryFenceSession:
 
     def get_stream_record_limit(self) -> int:
         getter = getattr(self._inner, "get_stream_record_limit", None)
-        return int(getter()) if callable(getter) else self.get_max_app_payload_size()
+        inner_limit = int(getter()) if callable(getter) else self._inner.get_max_app_payload_size()
+        # ChannelMux uses this value when sizing a frame.  The fence is
+        # outside ChannelMux, so its envelope must fit inside the lower
+        # transport's stream record too.  Returning the unadjusted inner
+        # limit allowed a 65,535-byte mux record to become a 65,549-byte
+        # myUDP record, which Swift correctly rejects.
+        return max(0, inner_limit - DeliveryFenceCodec._HEADER.size)
 
     def set_on_app_payload(self, cb: Callable[..., None]) -> None: self._on_app = cb
     def set_on_state_change(self, cb: Callable[[bool], None]) -> None: self._on_state = cb

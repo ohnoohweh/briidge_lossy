@@ -391,13 +391,14 @@ class ChannelMuxListenerModeTests(unittest.TestCase):
             "--channelmux-transport-delay-threshold-ms", "6100",
             "--channelmux-transport-delay-rotation-delay-ms", "42000",
         ])
-        self.assertEqual(defaults.channelmux_transport_delay_threshold_ms, 5_000.0)
-        self.assertEqual(defaults.channelmux_transport_delay_rotation_delay_ms, 30_000.0)
+        self.assertEqual(defaults.channelmux_transport_delay_threshold_ms, 5_000)
+        self.assertEqual(defaults.channelmux_transport_delay_rotation_delay_ms, 30_000)
 
         loop = asyncio.new_event_loop()
         try:
             mux = ChannelMux.from_args(_FakeSession(), loop, configured)
-            self.assertEqual(mux._transport_delay_threshold_ms, 6_100.0)
+            self.assertEqual(mux._transport_delay_threshold_ms, 6_100)
+            self.assertIsInstance(mux._transport_delay_threshold_ms, int)
             self.assertEqual(mux._transport_delay_rotation_delay_s, 42.0)
         finally:
             loop.close()

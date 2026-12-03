@@ -46,6 +46,13 @@ def test_delivery_fence_forwards_inner_operator_controls():
     assert DeliveryFenceSession(_SecureInner()).request_secure_link_rekey() == (True, "rekey_started")
 
 
+def test_delivery_fence_reserves_its_envelope_from_the_stream_record_limit():
+    fence = DeliveryFenceSession(_Inner())
+
+    assert fence.get_max_app_payload_size() == 65535 - DeliveryFenceCodec._HEADER.size
+    assert fence.get_stream_record_limit() == 65535 - DeliveryFenceCodec._HEADER.size
+
+
 def test_delivery_fence_replays_only_unconfirmed_plaintext_after_reconnect():
     inner = _Inner()
     fence = DeliveryFenceSession(inner)

@@ -3758,7 +3758,12 @@ class Runner:
     @staticmethod
     def _wrap_delivery_fence(transport_name: str, session: ISession) -> ISession:
         """Place authenticated RTT/delivery above compression and SecureLink."""
-        if transport_name not in {"tcp", "ws", "quic"}:
+        # myUDP keeps one reliable sequence space across a transient UDP
+        # outage.  Its service channels therefore need the same plaintext
+        # delivery fence as resumable stream transports: it preserves local
+        # TCP sockets and replays only records not peer-confirmed after the
+        # replacement SecureLink epoch is authenticated.
+        if transport_name not in {"tcp", "ws", "quic", "myudp"}:
             return session
         from .bridge_delivery_fence import DeliveryFenceSession
         return DeliveryFenceSession(session)
@@ -3897,6 +3902,7 @@ class ConfigAwareCLI:
         args._config_file_state = self._config_file_state
         args._first_start_detected = self._first_start_detected
         args._config_path = str(pathlib.Path(boot_args.config).expanduser().resolve()) if boot_args.config else ""
+        self._normalize_component_log_levels(args)
 
         # If dumping or saving was requested, perform it and exit right here.
         self._maybe_dump_or_save_and_exit(args)
@@ -3968,8 +3974,8 @@ class ConfigAwareCLI:
             }
             existing_dests = {getattr(action, "dest", None) for action in p._actions}
             if cli_flag not in existing_option_strings and opt_name not in existing_dests:
-                p.add_argument(cli_flag, dest=opt_name, default=None,
-                            help=f"Override log level for component '{section}'")
+                p.add_argument(cli_flag, dest=opt_name, default="WARNING",
+                            help=f"Log level for component '{section}'")
 
             # 3) Add them directly into the SAME section
             sections[section].add(opt_name)
@@ -4031,6 +4037,23 @@ class ConfigAwareCLI:
                 alias_logger = logging.getLogger(alias_name)
                 alias_logger.setLevel(level)
                 DebugLoggingConfigurator.debug_logger_status(alias_logger)
+
+    def _normalize_component_log_levels(self, args: argparse.Namespace) -> None:
+        """Keep every component logger concrete and safe to apply.
+
+        Component settings are independent logger levels, not optional
+        overrides of the root logger.  Configuration files from older releases
+        may omit them or contain an invalid value; both cases resolve to the
+        product-wide component default.
+        """
+        allowed = {"CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG", "NOTSET"}
+        for section in self._sections:
+            if section in {"telemetry_client", "telemetry_server"}:
+                continue
+            key = f"log_{section}"
+            value = getattr(args, key, "WARNING")
+            normalized = str(value).strip().upper() if isinstance(value, str) else ""
+            setattr(args, key, normalized if normalized in allowed else "WARNING")
 
 
     def _log_registered_loggers(self)  -> None:
@@ -4438,6 +4461,7 @@ def build_runtime_args_from_config(
         cli._first_start_detected = True
     argv_list = list(argv or [])
     args = parser.parse_args(argv_list)
+    cli._normalize_component_log_levels(args)
     persisted_config_path = str(config_path or "")
     args.config = persisted_config_path
     args.dump_config = None

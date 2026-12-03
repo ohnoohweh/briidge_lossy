@@ -386,6 +386,19 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
         refreshOuterLifecycle(secureLinkStatus: secureLinkAdapter?.statusSnapshot())
     }
 
+    /// Begin a fresh authenticated epoch without withdrawing the lower
+    /// transport. myUDP keeps its reliable sequence space and source endpoint
+    /// across an administrative reconnect, so resetting the socket/Core epoch
+    /// here would make a Python listener see a different peer and retire its
+    /// active ChannelMux service channels.
+    public func refreshAuthenticatedEpoch() {
+        peerAddressRuntime?.handleTransportDisconnected()
+        secureLinkAdapter?.handleTransportDisconnected()
+        deliveryFenceRuntime.lowerDisconnected()
+        deliveryFenceSecureLinkSessionID = nil
+        refreshOuterLifecycle(secureLinkStatus: secureLinkAdapter?.statusSnapshot())
+    }
+
     /// Native owners publish this beside their transport snapshot.  It counts
     /// lower-layer state loss only; SecureLink rekeys never call it.
     func transportDisconnectCount() -> UInt64 { transportDisconnectTotal }
@@ -570,6 +583,12 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
             deliveryFenceSecureLinkSessionID = secureSessionID
             deliveryFenceRuntime.lowerDisconnected()
         }
+        // The address exchange is raw lower-transport control, but the
+        // delivery-fence PING is protected. On a synchronous stream owner,
+        // issuing both together lets the protected exchange overtake the raw
+        // request and leaves the address runtime marked as requested without
+        // an observed endpoint. Complete that exchange before starting the
+        // authenticated outer probe.
         var frames = peerAddressRuntime?.handleTransportConnected() ?? []
         guard peerAddressRuntime?.clientDiscoveryComplete ?? true else { return frames }
         if deliveryFenceEnabled && !deliveryFenceRuntime.isConnected {

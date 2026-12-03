@@ -28,7 +28,7 @@ struct ObstacleBridgeLinuxRuntimeConfigurationTests {
             data: try JSONSerialization.data(withJSONObject: base)
         )
         #expect(!disabled.debugLoggingEnabled)
-        #expect(disabled.channelMuxLogLevel == .info)
+        #expect(disabled.channelMuxLogLevel == .warning)
 
         var enabled = base
         enabled["channel_mux"] = ["log_channel_mux": "DEBUG"]
@@ -423,6 +423,45 @@ struct ObstacleBridgeLinuxRuntimeConfigurationTests {
         #expect(exchanges == 1)
         #expect(sent.count == 1)
         #expect((try ObstacleBridgeDeliveryFenceCodec.decode(sent[0])).kind == .pong)
+    }
+
+    @Test func myUDPBootstrapSendsFencePingBeforeWaitingForPong() throws {
+        var sent: [Data] = []
+        var received = false
+        var receiveAttempts = 0
+        var livenessProbes = 0
+        let lower = ObstacleBridgeLinuxOverlayTransportSession(
+            exchange: { _ in throw ObstacleBridgeLinuxOverlayTransportError.invalidFrame },
+            send: { sent.append($0) },
+            receive: {
+                receiveAttempts += 1
+                if receiveAttempts == 1 {
+                    throw ObstacleBridgeLinuxMyUDPError.ioFailure(11)
+                }
+                received = true
+                let ping = try #require(sent.first)
+                let fields = try ObstacleBridgeDeliveryFenceCodec.pingFields(
+                    try ObstacleBridgeDeliveryFenceCodec.decode(ping).body
+                )
+                return ObstacleBridgeDeliveryFenceCodec.encodePong(
+                    echoTxNS: fields.txNS, deliveredSequence: 0
+                )
+            },
+            asyncReceive: { _ in },
+            probeLiveness: { livenessProbes += 1 },
+            close: {}
+        )
+        let adapter = ObstacleBridgeOverlayLayerTransportAdapter(cleartext: true)
+        let session = ObstacleBridgeLinuxConfiguredSession(
+            lowerSession: lower, overlayAdapter: adapter, transport: .myudp
+        )
+
+        try session.completeClientHandshake(sessionID: 77, clientNonce: Data(repeating: 9, count: 32))
+
+        #expect(received)
+        #expect(sent.count == 1)
+        #expect(livenessProbes == 1)
+        #expect((try ObstacleBridgeDeliveryFenceCodec.decode(sent[0])).kind == .ping)
     }
 
     @Test func configuredSessionForwardsPeriodicLowerLivenessProbe() throws {

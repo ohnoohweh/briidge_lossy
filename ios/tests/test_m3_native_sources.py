@@ -206,7 +206,7 @@ def test_ipserver_packet_tunnel_provider_source_exists() -> None:
     assert "swift_udp" in provider
     assert "packetflow_connector_mode_selected" in provider
     assert "ObstacleBridgeOverlayLayerTransportAdapter" in provider
-    assert 'deliveryFenceEnabled: settings.transport != "myudp"' in provider
+    assert 'deliveryFenceEnabled: true' in provider
     assert "connectionRows() -> (tcp: [[String: Any]], udp: [[String: Any]], tun: [[String: Any]])" in provider
     assert "startTCPServices()" in provider
     assert "localTCPServiceSpecs(providerConfiguration:" in provider
@@ -280,8 +280,8 @@ def test_ipserver_packet_tunnel_provider_source_exists() -> None:
     assert 'summary["secure_link_rekey_after_seconds"] = rekeyAfterSeconds' in provider
     assert 'summary["secure_link_retry_backoff_initial_ms"] = retryBackoffInitialMS' in provider
     assert 'summary["secure_link_retry_backoff_max_ms"] = retryBackoffMaxMS' in provider
-    assert 'payload["channelmux_transport_delay_threshold_ms"]' in provider
-    assert 'payload["channelmux_transport_delay_rotation_delay_ms"]' in provider
+    assert 'ObstacleBridgeRuntimeConfig.intValue(from: payload["channelmux_transport_delay_threshold_ms"])' in provider
+    assert 'ObstacleBridgeRuntimeConfig.intValue(from: payload["channelmux_transport_delay_rotation_delay_ms"])' in provider
     assert 'summary["secure_link_recover_after_failure"]' not in provider
     assert 'summary["secure_link_recover_delay_seconds"]' not in provider
     assert "static func peerThrottleSnapshot(peerID: Int, connectionsSnapshot: [String: Any]) -> [String: Any]" in snapshot_support
@@ -298,7 +298,13 @@ def test_ipserver_packet_tunnel_provider_source_exists() -> None:
     assert "struct ObstacleBridgeAdminUIBootstrapState" in admin_web
     assert "static func adminUIBootstrapState" in runtime_config
     assert "ObstacleBridgeRuntimeConfigPolicy.configSchemaSnapshot()" in runtime_config
-    for key in ("ws_bind", "ws_own_port", "ws_path", "ws_peer_addresses", "tun_execution_mode", "tun_helper_backend", "tun_helper_apply_network", "proxy_provider_enabled", "proxy_provider_http_port", "proxy_provider_socks5_port", "secure_link_rekey_after_frames", "secure_link_rekey_after_seconds", "secure_link_retry_backoff_initial_ms", "secure_link_retry_backoff_max_ms", "proxy_provider_egress", "log_proxy_provider", "mux_tcp_bp_threshold", "channelmux_transport_delay_threshold_ms", "channelmux_transport_delay_rotation_delay_ms", "max_inflight"):
+    assert 'payload["log_proxy_provider"] = "WARNING"' in runtime_config
+    assert 'key == "log_file" ? value' in runtime_policy
+    assert "private static func loggingLevelValue" in runtime_policy
+    assert 'payload["proxy_provider_worker_native_executable"] = NSNull()' in runtime_config
+    assert 'schemaItem(key: "ws_peer", description: "Optional remote WebSocket peer host", defaultValue: NSNull())' in runtime_policy
+    assert 'schemaItem(key: "proxy_provider_worker_native_executable", description: "Optional private native proxy worker executable.", defaultValue: NSNull())' in runtime_policy
+    for key in ("ws_bind", "ws_own_port", "ws_path", "ws_peer", "ws_peer_addresses", "tun_execution_mode", "tun_helper_backend", "tun_helper_apply_network", "proxy_provider_enabled", "proxy_provider_http_port", "proxy_provider_socks5_port", "proxy_provider_worker_native_executable", "secure_link_rekey_after_frames", "secure_link_rekey_after_seconds", "secure_link_retry_backoff_initial_ms", "secure_link_retry_backoff_max_ms", "proxy_provider_egress", "log_proxy_provider", "log_admin_web", "log_compress_layer", "log_TUN_routing", "mux_tcp_bp_threshold", "channelmux_transport_delay_threshold_ms", "channelmux_transport_delay_rotation_delay_ms", "max_inflight"):
         assert f'schemaItem(key: "{key}"' in runtime_policy
     assert '"tun_execution"' in runtime_policy
     assert "static let tunExecutionCompatibilityAliasKeys" in runtime_policy
@@ -611,8 +617,14 @@ def test_swift_tun_reconnect_open_replay_is_owned_by_udp_and_linux_runtime() -> 
 
 def test_swift_websocket_reconnect_retains_logical_epoch_before_new_task() -> None:
     owner = (SHARED_NATIVE_DIR / "ObstacleBridgeWebSocketOverlayTransportOwner.swift").read_text(encoding="utf-8")
+    reconnect_function = owner.index("    func requestTransportReconnect()")
+    reconnect = owner[
+        owner.rfind("    // OBSTACLEBRIDGE-CONCURRENCY:", 0, reconnect_function) : owner.index("    private func stopOnOwnerQueue()")
+    ]
     connect_overlay = owner[owner.index("    private func connectOverlay(") : owner.index("    private func connectNetworkWebSocket(")]
 
+    assert "OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_swift_websocket_reconnect_retains_logical_epoch_before_transport_generation" in reconnect
+    assert "withOwnerQueue" in reconnect
     assert "logicalEpochRetainedForResume" in connect_overlay
     assert "if !logicalEpochRetainedForResume { resetOverlayTransportEpoch(notifyCore: false) }" in connect_overlay
     assert connect_overlay.index("if !logicalEpochRetainedForResume") < connect_overlay.index(
@@ -620,7 +632,6 @@ def test_swift_websocket_reconnect_retains_logical_epoch_before_new_task() -> No
     )
     assert "private func detachLowerTransportForResume()" in owner
     assert "logicalEpochRetainedForResume = true" in owner
-    assert "OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_swift_websocket_reconnect_retains_logical_epoch_before_transport_generation" in owner
 
 
 def test_swift_websocket_synchronous_open_failure_advances_core_candidate() -> None:
@@ -2066,11 +2077,20 @@ def test_ios_packet_tunnel_provider_owns_restart_without_app_process() -> None:
     assert 'self.startTunnel(options: nil)' in provider
     assert 'scheduleEmbeddedRuntimeReload(action: "restart")' in provider
     assert 'scheduleEmbeddedRuntimeReload(action: "reconnect")' in provider
+    assert 'swiftSimpleUDPPeerBridge?.requestTransportReconnect()' in provider
+    assert '"reconnect_mode": "transport_epoch"' in provider
     assert 'scheduleEmbeddedRuntimeReload(action: "restart_after_save")' in provider
     assert '"restart_embedded": true' in provider
     udp_owner = (SHARED_NATIVE_DIR / "ObstacleBridgeUdpOverlayTransportOwner.swift").read_text(encoding="utf-8")
+    udp_reconnect_function = udp_owner.index("    func requestTransportReconnect()")
+    udp_reconnect = udp_owner[
+        udp_owner.rfind("    // OBSTACLEBRIDGE-CONCURRENCY:", 0, udp_reconnect_function) : udp_owner.index("    func transportSnapshot()")
+    ]
     assert "let protocolStats = overlayRuntime.protocolStatsSnapshot()" in udp_owner
     assert 'snapshot["protocol_stats"] = protocolStats' in udp_owner
+    assert "OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_ios_packet_tunnel_provider_owns_restart_without_app_process" in udp_reconnect
+    assert "withOwnerQueue" in udp_reconnect
+    assert "adapter.refreshAuthenticatedEpoch()" in udp_reconnect
 
 
 def test_native_ios_tun_connector_schema_is_shared_with_macos_host_runner() -> None:

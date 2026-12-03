@@ -43,6 +43,10 @@ public final class ObstacleBridgeLinuxMyUDPTransportSession {
         maximumItems: 512, maximumBytes: 2 * 1_024 * 1_024, maximumAge: 60
     ))
     private let synchronousReceiveWaitMS: Int32
+    /// Bootstrap runs before the readiness owner exists.  It needs a short
+    /// polling cadence to drive Core retransmission, independently of the
+    /// configured steady-state receive timeout.
+    private static let bootstrapReceiveWaitMS: Int32 = 250
     /// This is deliberately metadata-only.  myUDP payloads can contain
     /// protected application traffic and must never be copied into a log.
     private let diagnosticSink: ((ObstacleBridgeRuntimeDiagnosticLevel, String, [String: String]) -> Void)?
@@ -60,6 +64,13 @@ public final class ObstacleBridgeLinuxMyUDPTransportSession {
         diagnosticSink: ((ObstacleBridgeRuntimeDiagnosticLevel, String, [String: String]) -> Void)? = nil
     ) throws {
         peerRuntime = .init(nextCounter: Int(nextDataCounter))
+        // The configured idle timeout belongs to the readiness-driven epoch
+        // after admission. Bootstrap has no receive owner yet, so it must
+        // return to the configured-session handshake promptly enough to
+        // service Core retransmissions. The configured timeout remains the
+        // transport contract for synchronous compatibility callers; bootstrap
+        // retry policy is owned by the configured-session handshake rather
+        // than silently shortening every receive on this transport.
         synchronousReceiveWaitMS = Int32(max(1, min(Int(Int32.max), timeoutMilliseconds)))
         self.diagnosticSink = diagnosticSink
         // Configured IPv6 literals commonly retain URI brackets. `getaddrinfo`
@@ -166,7 +177,7 @@ public final class ObstacleBridgeLinuxMyUDPTransportSession {
         return firstCounter ?? 0
     }
 
-    public func receive() throws -> (counter: UInt16, payload: Data) {
+    public func receive(bootstrap: Bool = false) throws -> (counter: UInt16, payload: Data) {
         guard descriptor >= 0 else { throw ObstacleBridgeLinuxMyUDPError.ioFailure(EBADF) }
         receiveLock.lock()
         defer { receiveLock.unlock() }
@@ -188,7 +199,11 @@ public final class ObstacleBridgeLinuxMyUDPTransportSession {
                 // myUDP epoch to reconnect before its first local service
                 // connection could be accepted.
                 if code == EAGAIN || code == EWOULDBLOCK {
-                    if try waitForSynchronousReceive() { continue }
+                    if try waitForSynchronousReceive(
+                        timeoutMilliseconds: bootstrap
+                            ? Self.bootstrapReceiveWaitMS
+                            : synchronousReceiveWaitMS
+                    ) { continue }
                     diagnostic(.info, "myudp.receive_idle_timer_service", ["operation": "synchronous_receive"])
                     try serviceTimers()
                     // This is the synchronous bootstrap path only. Surface a
@@ -236,10 +251,10 @@ public final class ObstacleBridgeLinuxMyUDPTransportSession {
     /// Compatibility path for `exchange()` callers that have no event-loop
     /// owner. The runtime never uses it after `startAsyncReceive()` installs
     /// its Dispatch read source. Frame reads remain MSG_DONTWAIT even here.
-    private func waitForSynchronousReceive() throws -> Bool {
+    private func waitForSynchronousReceive(timeoutMilliseconds: Int32) throws -> Bool {
         var pollDescriptor = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
         while true {
-            let result = poll(&pollDescriptor, 1, synchronousReceiveWaitMS) // OBSTACLEBRIDGE-ASYNC-IO-EXCEPTION: bounded synchronous myUDP bootstrap fallback without an event loop
+            let result = poll(&pollDescriptor, 1, timeoutMilliseconds) // OBSTACLEBRIDGE-ASYNC-IO-EXCEPTION: bounded synchronous myUDP bootstrap fallback without an event loop
             if result < 0 && errno == EINTR { continue }
             if result == 0 { return false }
             guard result > 0 else { throw socketError(errno, operation: "poll") }

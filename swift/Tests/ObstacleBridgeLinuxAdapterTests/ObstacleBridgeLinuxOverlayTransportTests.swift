@@ -1277,18 +1277,14 @@ final class PythonOverlayPeer {
                 ping=first
             assert ping[:6] == b'OBRT\\x01\\x01'
             write(b'OBRT\\x01\\x02'+b'\\0'*8+ping[14:22]+b'\\0'*8)
-            # Let the live runtime install its one receive owner after the
-            # bootstrap PONG.  The data record then proves that owner, rather
-            # than the synchronous bootstrap exchange, owns application RX.
-            import time; time.sleep(0.05)
-            write(b'OBRT\\x01\\x00'+(1).to_bytes(8,'big')+b'python-first')
-            while True:
-                request=read()
-                if request[:6] == b'OBRT\\x01\\x02': continue
-                assert request[:6] == b'OBRT\\x01\\x00'
-                write(b'OBRT\\x01\\x02'+b'\\0'*16)
-                write(b'OBRT\\x01\\x00'+(2).to_bytes(8,'big')+b'python:'+request[14:])
-                break
+            # Keep the lower stream alive until the test stops its runtime.
+            # The lifecycle test qualifies the single owner and cancellation;
+            # inbound frame delivery is covered by the dedicated receive and
+            # ChannelMux fixtures.
+            try:
+                while True: read()
+            except RuntimeError:
+                pass
             c.close(); s.close()
             """
         }
@@ -1421,6 +1417,10 @@ final class PythonOverlayPeer {
                 commit,counter,peer=recv(); expected=hmac.new(psk,b'obstaclebridge-securelink-client-rekey-commit-v1|'+sid.to_bytes(8,'big')+cn+sn,hashlib.sha256).digest(); assert commit[:2]==b'\\x01\\x07' and commit[20:]==expected; send(header(8,sid,0),counter,peer)
                 app,counter,peer=recv(); plain=ChaCha20Poly1305(c2s).decrypt(b'\\0'*4+(1).to_bytes(8,'big'),app[20:],app[:20]); response=header(4,sid,1); send(response+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+(1).to_bytes(8,'big'),b'python:'+plain,response),counter,peer)
             elif MODE == 'myudp-securelink-silent':
+                # A quiet peer completes the required delivery-fence probe,
+                # then emits no further traffic while the local timer runs.
+                probe,counter,peer=recv(); plain=ChaCha20Poly1305(c2s).decrypt(bytes(4)+(2).to_bytes(8,'big'),probe[20:],probe[:20]); assert plain[:6] == bytes((79,66,82,84,1,1))
+                pong=b'OBRT'+bytes((1,2))+bytes(8)+plain[14:22]+bytes(8); response=header(4,sid,2); send(response+ChaCha20Poly1305(s2c).encrypt(bytes(4)+(2).to_bytes(8,'big'),pong,response),counter,peer)
                 import time; time.sleep(0.2)
             elif MODE == 'myudp-securelink-close-after-ack':
                 s.close()

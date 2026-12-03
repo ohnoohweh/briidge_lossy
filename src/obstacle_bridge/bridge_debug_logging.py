@@ -241,8 +241,8 @@ class DebugLoggingConfigurator:
             opt = f"--log-{sec.replace('_', '-')}"
             p.add_argument(
                 opt,
-                default=None,
-                help=f"Override log level for component '{sec}' (e.g. DEBUG, INFO, WARNING)",
+                default="WARNING",
+                help=f"Log level for component '{sec}' (e.g. DEBUG, INFO, WARNING)",
             )
 
     @staticmethod

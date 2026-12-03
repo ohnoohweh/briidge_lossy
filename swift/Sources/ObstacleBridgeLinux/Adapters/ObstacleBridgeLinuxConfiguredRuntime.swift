@@ -71,6 +71,9 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
     // avoid a client/session cycle. Keep the client alive for this configured
     // epoch so those closures remain usable after `connect` returns.
     private let lower: ObstacleBridgeLinuxOverlayTransportClient?
+    // OBSTACLEBRIDGE-CONCURRENCY: serial; test=ObstacleBridgeLinuxRuntimeConfigurationTests
+    /// Immutable configuration consulted by the single handshake owner.
+    private let transport: ObstacleBridgeLinuxTransport
     private let lowerSession: ObstacleBridgeLinuxOverlayTransportSession
     private let secureLink: ObstacleBridgeSecureLinkPSKClient?
     private let overlayAdapter: ObstacleBridgeOverlayLayerTransportAdapter?
@@ -115,11 +118,13 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
 
     init(lower: ObstacleBridgeLinuxOverlayTransportClient, lowerSession: ObstacleBridgeLinuxOverlayTransportSession, secureLink: ObstacleBridgeSecureLinkPSKClient?, secureLinkServer: ObstacleBridgeSecureLinkPSKServer? = nil, transport: ObstacleBridgeLinuxTransport) {
         self.lower = lower
+        self.transport = transport
         self.lowerSession = lowerSession
         self.secureLink = secureLink
         self.overlayAdapter = nil
         self.secureLinkServer = secureLinkServer
-        self.deliveryFence = secureLinkServer != nil && transport != .myudp ? .init() : nil
+        // OBSTACLEBRIDGE-CONCURRENCY: serial; test=myudpForegroundOwnerRetainsDistinctAuthenticatedPeerProjections
+        self.deliveryFence = secureLinkServer != nil ? .init() : nil
         self.snapshot = .init(transport: transport.rawValue, state: "connected", attempts: 1, failureReason: nil)
         lowerSession.onLivenessSample = { [weak self] delayMilliseconds in
             self?.onTransportLivenessSample?(delayMilliseconds)
@@ -128,11 +133,13 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
 
     init(lowerSession: ObstacleBridgeLinuxOverlayTransportSession, secureLink: ObstacleBridgeSecureLinkPSKClient?, secureLinkServer: ObstacleBridgeSecureLinkPSKServer? = nil, transport: ObstacleBridgeLinuxTransport) {
         self.lower = nil
+        self.transport = transport
         self.lowerSession = lowerSession
         self.secureLink = secureLink
         self.overlayAdapter = nil
         self.secureLinkServer = secureLinkServer
-        self.deliveryFence = secureLinkServer != nil && transport != .myudp ? .init() : nil
+        // OBSTACLEBRIDGE-CONCURRENCY: serial; test=myudpForegroundOwnerRetainsDistinctAuthenticatedPeerProjections
+        self.deliveryFence = secureLinkServer != nil ? .init() : nil
         self.snapshot = .init(transport: transport.rawValue, state: "connected", attempts: 1, failureReason: nil)
         lowerSession.onLivenessSample = { [weak self] delayMilliseconds in
             self?.onTransportLivenessSample?(delayMilliseconds)
@@ -141,6 +148,7 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
 
     init(lower: ObstacleBridgeLinuxOverlayTransportClient, lowerSession: ObstacleBridgeLinuxOverlayTransportSession, overlayAdapter: ObstacleBridgeOverlayLayerTransportAdapter, transport: ObstacleBridgeLinuxTransport) {
         self.lower = lower
+        self.transport = transport
         self.lowerSession = lowerSession
         self.secureLink = nil
         self.overlayAdapter = overlayAdapter
@@ -157,6 +165,7 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
 
     init(lowerSession: ObstacleBridgeLinuxOverlayTransportSession, overlayAdapter: ObstacleBridgeOverlayLayerTransportAdapter, transport: ObstacleBridgeLinuxTransport) {
         self.lower = nil
+        self.transport = transport
         self.lowerSession = lowerSession
         self.secureLink = nil
         self.overlayAdapter = overlayAdapter
@@ -363,7 +372,17 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
                 // OBSTACLEBRIDGE-CONCURRENCY: serial; test=ObstacleBridgeLinuxRuntimeConfigurationTests
                 if overlayAdapter?.deliveryFenceReadyForBootstrap ?? true,
                    let payload = takeHandshakeDeliveredPayload() { return payload }
-                let payload = try handleReceivedWire(lowerSession.receive())
+                let payload: Data?
+                do {
+                    payload = try handleReceivedWire(lowerSession.receive())
+                } catch ObstacleBridgeSecureLinkPSKClientError.replayedFrame where transport == .myudp {
+                    // OBSTACLEBRIDGE-CONCURRENCY: serial; test=myudpForegroundOwnerRetainsDistinctAuthenticatedPeerProjections
+                    // The reliable myUDP engine can surface a duplicate
+                    // authenticated delivery-fence acknowledgement while its
+                    // send window drains.  SecureLink correctly rejects the
+                    // duplicate counter; it is not an epoch failure.
+                    continue
+                }
                 // SecureLink rekey controls have no application payload. They
                 // are fully handled by Core above and must not retire a live
                 // receive epoch merely because ChannelMux has nothing to read.
@@ -498,6 +517,48 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
         // in contrast, has an explicit request/response transcript and keeps
         // the exchange loop below.
         guard overlayAdapter.secureLinkProtocolState() != nil else {
+            // A readiness-owned datagram transport is message-oriented:
+            // bootstrap controls are independent
+            // records, not request/reply turns.  Emitting the fence PING with
+            // `exchange` made Linux wait for a reply before its receive owner
+            // could process the peer's asynchronous CONTROL/PONG traffic.
+            // Match the shared Apple UDP owner: publish every bootstrap frame
+            // first, then consume inbound records until the shared adapter
+            // declares its delivery fence ready.
+            // OBSTACLEBRIDGE-CONCURRENCY: serial; test=ObstacleBridgeLinuxRuntimeConfigurationTests
+            if transport == .myudp { // OBSTACLEBRIDGE-CONCURRENCY: serial; test=ObstacleBridgeLinuxRuntimeConfigurationTests
+                for outbound in initialFrames {
+                    try sendSecureLinkBoundaryFrame(outbound)
+                }
+                var delivered: [Data] = []
+                // A UDP proxy can accept the first datagram while its
+                // upstream side is still binding.  An idle receive is not a
+                // failed epoch: drive Core's retransmission timer, which
+                // preserves the original delivery-fence record and counter,
+                // then allow a bounded number of subsequent receive turns.
+                // OBSTACLEBRIDGE-CONCURRENCY: serial; test=ObstacleBridgeLinuxRuntimeConfigurationTests
+                var idleReceiveTurns = 0
+                while !overlayAdapter.deliveryFenceReadyForBootstrap || (requireDeliveredPayload && delivered.isEmpty) {
+                    let wire: Data
+                    do {
+                        // OBSTACLEBRIDGE-CONCURRENCY: serial; test=ObstacleBridgeLinuxRuntimeConfigurationTests
+                        wire = try lowerSession.receiveForBootstrap()
+                        idleReceiveTurns = 0
+                    } catch ObstacleBridgeLinuxMyUDPError.ioFailure(let errno)
+                        where (errno == 11 || errno == 35) && idleReceiveTurns < 8 {
+                        // Linux EAGAIN is 11 and Darwin EWOULDBLOCK is 35.
+                        // The Linux runtime is also compiled by the macOS
+                        // package checks, so avoid platform-specific imports.
+                        idleReceiveTurns += 1
+                        try lowerSession.probeLiveness()
+                        continue
+                    }
+                    let inbound = handleSecureLinkBoundaryFrame(wire, adapter: overlayAdapter)
+                    delivered.append(contentsOf: inbound.deliveredPayloads)
+                    for reply in inbound.emittedFrames { try sendSecureLinkBoundaryFrame(reply) }
+                }
+                return delivered
+            }
             var delivered: [Data] = []
             for outbound in initialFrames {
                 lowerSession.recordSecureLinkBoundaryFrame(direction: "from_securelink")
@@ -752,7 +813,7 @@ public final class ObstacleBridgeLinuxConfiguredRuntime {
             do {
                 let (lower, lowerSession) = try openLowerSession(host)
                 let session: ObstacleBridgeLinuxConfiguredSession
-                // OBSTACLEBRIDGE-CONCURRENCY: serial; test=ObstacleBridgeCryptoTests (the configured session owns adapter protocol mutation under protocolLock)
+                // OBSTACLEBRIDGE-CONCURRENCY: serial; test=ObstacleBridgeCryptoTests (the single configured-session owner serializes adapter protocol mutation under protocolLock)
                 let adapter: ObstacleBridgeOverlayLayerTransportAdapter
                 if let psk = configuration.secureLinkPSK {
                     debug("secure_link.handshake.started", ["transport": configuration.transport.rawValue])
@@ -761,7 +822,7 @@ public final class ObstacleBridgeLinuxConfiguredRuntime {
                         rekeyAfterFrames: configuration.secureLinkRekeyAfterFrames,
                         rekeyAfterSeconds: configuration.secureLinkRekeyAfterSeconds,
                         // OBSTACLEBRIDGE-CONCURRENCY: serial; test=ObstacleBridgeCryptoTests
-                        deliveryFenceEnabled: configuration.transport != .myudp,
+                        deliveryFenceEnabled: true,
                         diagnosticSink: { [weak self] level, event, fields in
                             self?.recordCoreDiagnostic(level, event: event, fields: fields)
                         }
@@ -770,7 +831,7 @@ public final class ObstacleBridgeLinuxConfiguredRuntime {
                     adapter = ObstacleBridgeOverlayLayerTransportAdapter(
                         cleartext: true,
                         // OBSTACLEBRIDGE-CONCURRENCY: serial; test=ObstacleBridgeCryptoTests
-                        deliveryFenceEnabled: configuration.transport != .myudp
+                        deliveryFenceEnabled: true
                     )
                 }
                 session = ObstacleBridgeLinuxConfiguredSession(lower: lower, lowerSession: lowerSession, overlayAdapter: adapter, transport: configuration.transport)
@@ -932,7 +993,11 @@ public final class ObstacleBridgeLinuxConfiguredRuntime {
                 sessionID: coreState.map { $0.sessionID == 0 ? nil : $0.sessionID } ?? nil,
                 pendingRekeySessionID: coreState.map { $0.pendingRekeySessionID == 0 ? nil : $0.pendingRekeySessionID } ?? nil,
                 ready: appReady,
-                authenticated: coreState?.authenticated ?? false,
+                // Listener-owned sessions authenticate with the server role,
+                // whose protocol state is intentionally not exposed through
+                // the client-only Core projection.  Their admission state is
+                // authoritative once the listener completed that handshake.
+                authenticated: coreState?.authenticated ?? (admission.secureLinkState == "authenticated"),
                 applicationSendingBlocked: coreState?.applicationSendingBlocked ?? false,
                 attempts: admission.snapshot.attempts,
                 nextRetryMilliseconds: nil,

@@ -385,3 +385,13 @@ def test_linux_native_receive_metric_excludes_lower_transport_wait_and_measures_
     assert "POSIXWebSocketFrameDecoder" in stream
     assert "func startAsyncRead(_ handler:" in (root / "swift/Sources/ObstacleBridgeLinux/Adapters/ObstacleBridgeLinuxTLSWebSocketConnection.swift").read_text()
     assert "func startAsyncRead(_ handler:" in (root / "swift/Sources/ObstacleBridgeLinux/Adapters/ObstacleBridgeLinuxQUICSession.swift").read_text()
+
+
+def test_linux_configured_runtime_keeps_delivery_fence_enabled_for_myudp_recovery():
+    """The configured-session owner serializes delivery-fence protocol state for every lower transport."""
+    root = Path(__file__).resolve().parents[2]
+    configured = (root / "swift/Sources/ObstacleBridgeLinux/Adapters/ObstacleBridgeLinuxConfiguredRuntime.swift").read_text()
+
+    assert "deliveryFenceEnabled: configuration.transport != .myudp" not in configured
+    assert configured.count("deliveryFenceEnabled: true") >= 2
+    assert "OBSTACLEBRIDGE-CONCURRENCY: serial; test=ObstacleBridgeCryptoTests (the single configured-session owner serializes adapter protocol mutation under protocolLock)" in configured

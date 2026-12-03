@@ -12,8 +12,9 @@ REQ-OVL-001:
   # repeated-loss recovery has a subprocess-bounded initial receive window.
   # The shared basic catalog is also run as Python/Python and Python/Linux-native
   # processes, with live native /api/connections byte counters asserted.
-  # Its focused native myUDP pressure case also proves TCP records are split
-  # at the ChannelMux envelope boundary before the 65,535-byte wire cap.
+  # Its focused native myUDP pressure case reads listener readiness from the
+  # Admin snapshot, then proves TCP records are split at the ChannelMux
+  # envelope boundary before the 65,535-byte wire cap.
   # Linux listener/Python client checks also normalize the shared /api/peers wrapper.
   integration_tests:
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_basic
@@ -343,6 +344,7 @@ REQ-MUX-005:
 REQ-MUX-011:
   unit_tests:
     - tests/unit/test_channel_mux_listener_mode.py::test_transport_delay_controls_default_and_configure_channelmux
+    - tests/unit/test_runtime_option_type_matrix.py::test_runtime_option_type_matrix_uses_whole_units_for_channelmux_timeouts
     - tests/unit/test_channel_mux_listener_mode.py::test_sustained_transport_delay_requests_one_connection_rotation
     - tests/unit/test_channel_mux_listener_mode.py::test_rejected_rotation_does_not_latch_channelmux_epoch
     - tests/unit/test_channel_mux_listener_mode.py::test_rejected_disconnected_rotation_retries_after_grace
@@ -716,6 +718,10 @@ REQ-WSP-013:
     - ios/tests/test_m3_native_sources.py::test_runtime_config_source_exists
     - ios/tests/test_m3_native_sources.py::test_websocket_overlay_transport_owner_source_exists
     - tests/unit/test_embeddable_core.py::test_build_runtime_args_preserves_ws_peer_address_list
+    - tests/unit/test_embeddable_core.py::test_runtime_args_accept_ws_peer_addresses_as_list
+    - tests/unit/test_runtime_option_type_matrix.py::test_runtime_option_type_matrix_covers_ws_address_override_as_list_of_strings
+    - tests/unit/test_runtime_option_type_matrix_guard.py::test_runtime_option_type_matrix_guard_accepts_the_current_common_matrix
+    - tests/unit/test_runtime_option_type_matrix_guard.py::test_runtime_option_type_matrix_guard_rejects_type_mismatch_without_failing_existing_missing_options
     - tests/unit/test_swift_ws_transport_owner_source_guards.py::test_swift_ws_owner_uses_literal_endpoint_with_logical_http_and_tls_name
     - tests/unit/test_swift_ws_transport_owner_source_guards.py::test_swift_ws_owner_empty_address_list_preserves_dns_resolution
     - tests/unit/test_swift_ws_transport_owner_source_guards.py::test_swift_ws_owner_reports_synchronous_open_failures_to_core_for_candidate_fallback
@@ -852,6 +858,7 @@ REQ-LIFE-001:
     - tests/unit/test_connection_lifecycle.py::test_event_rejects_negative_epoch
     - tests/unit/test_connection_lifecycle.py::test_rotation_result_exposes_transport_policy_metadata
     - tests/unit/test_connection_lifecycle.py::test_myudp_emits_ordered_lifecycle_events_with_one_epoch
+    - tests/unit/test_connection_lifecycle.py::test_myudp_runtime_publishes_disconnected_when_udp_transport_is_lost
     - tests/unit/test_connection_lifecycle.py::test_myudp_rotation_advances_epoch_until_recovery_or_cycle_exhaustion
     - tests/unit/test_connection_lifecycle.py::test_listener_peer_without_completed_app_payload_has_bounded_deadline
     - tests/unit/test_secure_link_psk.py::test_lifecycle_forwards_transport_epoch_and_rotation_request
@@ -887,6 +894,7 @@ REQ-LIFE-002:
     # a fresh retryable epoch after a delayed UDP port-unreachable.
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_myudp_receive_idle_client_parity
   unit_tests:
+    - tests/unit/test_connection_lifecycle.py::test_myudp_runtime_publishes_disconnected_when_udp_transport_is_lost
     - tests/unit/test_connection_lifecycle.py::test_myudp_rotation_advances_epoch_until_recovery_or_cycle_exhaustion
     - tests/unit/test_channel_mux_listener_mode.py::test_reconnect_reannounces_tun_open_when_first_epoch_open_is_lost
     - tests/unit/test_channel_mux_listener_mode.py::test_transport_epoch_tun_recovery_reopens_after_delayed_app_readiness
@@ -919,19 +927,27 @@ REQ-LIFE-002:
 REQ-LIFE-003:
   # Stream-resume E2Es retain plaintext ChannelMux records above compression
   # and SecureLink, then prove replay resumes only from peer-confirmed
-  # delivery evidence; portable parity excludes the per-process token from
+  # delivery evidence; its macOS-host-runner qualification includes the
+  # production Python-listener↔Swift-client direction and keeps the existing
+  # myUDP socket/ChannelMux owner while refreshing only authenticated state;
+  # secure WebSocket and myUDP qualification include Python↔Python plus
+  # Python-listener↔macOS/Linux-Swift-client recovery without closing the
+  # retained TCP stream.
   # plan comparisons and native stop withdraws retained local-service owners.
   integration_tests:
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_reconnect
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_ws_tcp_stream_survives_reconnect_without_secure_link
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_ws_secure_tcp_stream_resumes_unconfirmed_random_bytes
+    - tests/integration/test_overlay_e2e.py::test_overlay_e2e_myudp_secure_tcp_stream_resumes_unconfirmed_random_bytes
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_tcp_tcp_stream_survives_reconnect
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_quic_tcp_stream_survives_reconnect
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_myudp_secure_link_psk_transport_outage_with_live_tcp_backlog_reauthenticates_cleanly
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_python_runtime_linux_swift_service_round_trip
   unit_tests:
+    - tests/integration/test_overlay_e2e.py::test_linux_swift_myudp_reference_peer_uses_delivery_fence
     - tests/unit/test_requirements_unit_gaps.py::test_myudp_bidirectional_sessions_deliver_independent_payloads
     - tests/unit/test_delivery_fence_codec.py::test_delivery_fence_replays_only_unconfirmed_plaintext_after_reconnect
+    - tests/unit/test_delivery_fence_codec.py::test_delivery_fence_reserves_its_envelope_from_the_stream_record_limit
     - tests/unit/test_delivery_fence_codec.py::test_delivery_fence_addresses_initial_listener_probe_to_the_admitted_peer
     - tests/unit/test_delivery_fence_codec.py::test_delivery_fence_routes_colliding_listener_mux_channels_without_exposing_its_envelope
     - tests/integration/test_peer_stack_worker_e2e.py::test_module_entrypoint_supervises_peer_worker
@@ -1680,6 +1696,7 @@ REQ-MYU-002:
   # the retired SessionCodec fixture is intentionally absent.
   integration_tests:
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_myudp_delay_loss
+    - tests/integration/test_overlay_e2e.py::test_overlay_e2e_myudp_secure_tcp_stream_resumes_unconfirmed_random_bytes
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_python_peer_linux_swift_myudp_runtime_probe_recovers_repeated_dropped_application_data
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_python_peer_linux_swift_myudp_runtime_probe_reassembles_reordered_reply
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_python_peer_linux_swift_myudp_runtime_probe_recovers_composed_faults_and_control_idle
@@ -1731,13 +1748,16 @@ REQ-MYU-004:
 REQ-MYU-005:
   integration_tests:
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_myudp_delay_loss
+    - tests/integration/test_overlay_e2e.py::test_overlay_e2e_myudp_secure_tcp_stream_resumes_unconfirmed_random_bytes
   unit_tests:
     - tests/unit/test_requirements_unit_gaps.py::test_myudp_bidirectional_sessions_deliver_independent_payloads
     - tests/unit/test_myudp_processing_repro.py::test_sender_reset_does_not_clobber_network_rx_gap_state
+    - tests/unit/test_runtime_metrics.py::test_linux_configured_runtime_keeps_delivery_fence_enabled_for_myudp_recovery
 
 REQ-MYU-006:
   integration_tests:
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_myudp_delay_loss
+    - tests/integration/test_overlay_e2e.py::test_overlay_e2e_myudp_secure_tcp_stream_resumes_unconfirmed_random_bytes
   unit_tests:
     - swift/Tests/ObstacleBridgeLinuxAdapterTests/ObstacleBridgeLinuxOverlayTransportTests.swift::myudpTransportReassemblesDuplicatedOutOfOrderPythonChunks
     - swift/Tests/ObstacleBridgeLinuxAdapterTests/ObstacleBridgeLinuxOverlayTransportTests.swift::myudpTransportDropsMalformedPythonDatagramAndKeepsSessionAlive
@@ -1832,6 +1852,11 @@ REQ-ADM-001:
   # Linux-native myUDP moves post-authenticated receive to nonblocking socket
   # readiness plus a separately scheduled Core timer, so idle `recv` waits do
   # not remain in the runtime receive owner or its work metrics.
+  # Linux TCP lifecycle coverage verifies published owner epoch and stop
+  # cancellation independently from delivery-fence application framing.
+  # A successful desktop collector replacement commits its generation and
+  # restart counter under one state lock; its status can never expose the new
+  # running generation before the corresponding restart count.
   # TCP/WebSocket use post-bootstrap readiness plus incremental framing, while
   # TLS-WebSocket and QUIC surface NIO callbacks; no path blocks for missing bytes.
   # an update-bound password-confirmed configuration write and
@@ -1900,6 +1925,8 @@ REQ-ADM-001:
     - tests/unit/test_channel_mux_swift_parity.py::test_swift_securelink_nonce_parity
     - tests/unit/test_runtime_metrics.py::test_linux_local_runtime_metrics_smoke_lifecycle
     - tests/unit/test_managed_logging_worker.py::test_peer_child_logs_follow_collector_replacement
+    # The peer child inherits an explicitly selected parent component level;
+    # missing component settings remain WARNING rather than root-log fallbacks.
     - tests/unit/test_peer_stack_worker.py::test_peer_worker_inherits_stderr_without_managed_collector
     - tests/unit/test_admin_worker.py::test_python_admin_worker_serves_runner_config_and_authenticates
     - tests/unit/test_admin_worker.py::test_python_admin_worker_updates_runner_and_serves_concurrent_requests
@@ -1948,6 +1975,7 @@ REQ-ADM-001:
     - ios/tests/test_macos_swift_host_runner.py::test_macos_host_supervises_logging_worker
     - ios/tests/test_macos_swift_host_runner.py::test_macos_native_peer_worker_uses_private_control_logs_and_interoperates_with_python_listener
     - ios/tests/test_m3_native_sources.py::test_runtime_config_source_exists
+    - ios/tests/test_macos_swift_host_runner.py::test_swift_runtime_config_keeps_component_log_levels_concrete
     - ios/tests/test_m3_native_sources.py::test_ios_native_provider_log_reads_are_bounded_and_tail_chunked
     - ios/tests/test_m3_native_sources.py::test_webadmin_server_source_exists
     - tests/unit/test_admin_web_payloads.py::test_static_file_reads_leave_the_asyncio_loop
@@ -1957,6 +1985,13 @@ REQ-ADM-001:
     # The Linux matrix gives each concurrent case a distinct loopback Admin endpoint and treats a post-close reference-peer poll timeout as expected teardown.
     - tests/integration/test_overlay_e2e.py::test_linux_swift_proxy_logs_follow_collector
     - tests/unit/test_native_log_supervisor.py::test_swift_host_proxy_log_level_configuration
+    - tests/unit/test_runtime_option_type_matrix.py::test_runtime_option_type_matrix_keeps_log_file_nullable_and_component_levels_concrete
+    - tests/unit/test_runtime_option_type_matrix.py::test_runtime_option_type_matrix_keeps_optional_peer_and_native_worker_path_nullable
+    - tests/unit/test_runtime_option_type_matrix_guard.py::test_runtime_option_type_matrix_guard_accepts_the_current_common_matrix
+    - tests/unit/test_runtime_option_type_matrix_guard.py::test_runtime_option_type_matrix_guard_rejects_type_mismatch_without_failing_existing_missing_options
+    - tests/unit/test_runtime_option_type_matrix.py::test_python_config_normalizes_missing_and_invalid_component_log_levels
+    - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeRuntimeConfigPolicyTests.swift::keepsWebSocketPeerAndNativeWorkerPathOptional
+    - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeRuntimeConfigPolicyTests.swift::normalizesComponentLoggingLevelsToWarning
     - tests/unit/test_native_proxy_supervisor.py::test_native_proxy_child_honors_component_log_level
     - ios/tests/test_macos_swift_host_runner.py::test_macos_host_proxy_component_log_level
     - tests/integration/test_overlay_e2e.py::test_linux_swift_proxy_component_log_level

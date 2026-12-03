@@ -121,6 +121,7 @@ def test_peer_worker_inherits_stderr_without_managed_collector(monkeypatch, capf
             await worker.stop()
 
     monkeypatch.setattr(logging.getLogger(), "level", logging.INFO)
+    monkeypatch.setattr(logging.getLogger("runner"), "level", logging.INFO)
     asyncio.run(exercise())
     assert "[SERVER] ObstacleBridge build=" in capfd.readouterr().err
 

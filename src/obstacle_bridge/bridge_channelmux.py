@@ -245,8 +245,8 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
     # socket with SecureLink/Compression not app-ready must rotate just like a
     # fully disconnected transport.
     CONNECTION_ROTATION_DELAY_S: float = 15.0
-    DEFAULT_TRANSPORT_DELAY_THRESHOLD_MS: float = 5_000.0
-    DEFAULT_TRANSPORT_DELAY_ROTATION_DELAY_MS: float = 30_000.0
+    DEFAULT_TRANSPORT_DELAY_THRESHOLD_MS: int = 5_000
+    DEFAULT_TRANSPORT_DELAY_ROTATION_DELAY_MS: int = 30_000
 
     class Proto(enum.IntEnum):
         UDP = 0
@@ -419,23 +419,23 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
             p.add_argument('--mux-tcp-bp-poll-interval-ms', type=int, default=50,
                            help='Mux TCP: polling interval for time-based backpressure (ms).')
         if not _has('--mux-tcp-connect-timeout-s'):
-            p.add_argument('--mux-tcp-connect-timeout-s', type=float, default=60.0,
+            p.add_argument('--mux-tcp-connect-timeout-s', type=int, default=60,
                            help='Mux TCP: local target connection timeout in seconds; 0 disables (default 60).')
         if not _has('--mux-tcp-read-timeout-s'):
-            p.add_argument('--mux-tcp-read-timeout-s', type=float, default=0.0,
+            p.add_argument('--mux-tcp-read-timeout-s', type=int, default=0,
                            help='Mux TCP: maximum idle time between local TCP reads in seconds; 0 disables (default 0).')
         if not _has('--mux-tcp-send-timeout-s'):
-            p.add_argument('--mux-tcp-send-timeout-s', type=float, default=0.0,
+            p.add_argument('--mux-tcp-send-timeout-s', type=int, default=0,
                            help='Mux TCP: maximum time waiting for a local TCP write drain in seconds; 0 disables (default 0).')
         if not _has('--channelmux-transport-delay-threshold-ms'):
             p.add_argument(
-                '--channelmux-transport-delay-threshold-ms', type=float,
+                '--channelmux-transport-delay-threshold-ms', type=int,
                 default=ChannelMux.DEFAULT_TRANSPORT_DELAY_THRESHOLD_MS,
                 help='ChannelMux: estimated transport-delay threshold for shedding and sustained-delay rotation (default 5000 ms).',
             )
         if not _has('--channelmux-transport-delay-rotation-delay-ms'):
             p.add_argument(
-                '--channelmux-transport-delay-rotation-delay-ms', type=float,
+                '--channelmux-transport-delay-rotation-delay-ms', type=int,
                 default=ChannelMux.DEFAULT_TRANSPORT_DELAY_ROTATION_DELAY_MS,
                 help='ChannelMux: continuous transport-delay duration before connection rotation (default 30000 ms).',
             )
@@ -519,17 +519,17 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
         except Exception: mux._tcp_bp_latency_ms = 300
         try: mux._tcp_bp_poll_interval_s = float(getattr(args, 'mux_tcp_bp_poll_interval_ms', 50)) / 1000.0
         except Exception: mux._tcp_bp_poll_interval_s = 0.05
-        mux._tcp_connect_timeout_s = mux._timeout_seconds(getattr(args, 'mux_tcp_connect_timeout_s', 60.0), 60.0)
-        mux._tcp_read_timeout_s = mux._timeout_seconds(getattr(args, 'mux_tcp_read_timeout_s', 0.0), 0.0)
-        mux._tcp_send_timeout_s = mux._timeout_seconds(getattr(args, 'mux_tcp_send_timeout_s', 0.0), 0.0)
+        mux._tcp_connect_timeout_s = mux._timeout_seconds(getattr(args, 'mux_tcp_connect_timeout_s', 60), 60.0)
+        mux._tcp_read_timeout_s = mux._timeout_seconds(getattr(args, 'mux_tcp_read_timeout_s', 0), 0.0)
+        mux._tcp_send_timeout_s = mux._timeout_seconds(getattr(args, 'mux_tcp_send_timeout_s', 0), 0.0)
         try:
-            mux._transport_delay_threshold_ms = max(0.0, float(getattr(
+            mux._transport_delay_threshold_ms = max(0, int(getattr(
                 args, 'channelmux_transport_delay_threshold_ms', mux.DEFAULT_TRANSPORT_DELAY_THRESHOLD_MS,
             )))
         except Exception:
             mux._transport_delay_threshold_ms = mux.DEFAULT_TRANSPORT_DELAY_THRESHOLD_MS
         try:
-            mux._transport_delay_rotation_delay_s = max(0.0, float(getattr(
+            mux._transport_delay_rotation_delay_s = max(0, int(getattr(
                 args, 'channelmux_transport_delay_rotation_delay_ms', mux.DEFAULT_TRANSPORT_DELAY_ROTATION_DELAY_MS,
             )) / 1000.0)
         except Exception:

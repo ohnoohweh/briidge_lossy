@@ -69,6 +69,17 @@ class EmbeddableRuntimeArgsTests(unittest.TestCase):
         self.assertTrue(args.ws_tls)
         self.assertIn("ws_peer_addresses", args._config_sections["ws_session"])
 
+    def test_runtime_args_accept_ws_peer_addresses_as_list(self) -> None:
+        args = build_runtime_args_from_config(
+            argv=[
+                "--ws-peer-addresses",
+                "192.0.2.44",
+                "2001:db8::44",
+            ],
+        )
+
+        self.assertEqual(args.ws_peer_addresses, ["192.0.2.44", "2001:db8::44"])
+
     def test_build_runtime_args_uses_channel_mux_egress_key(self) -> None:
         args = build_runtime_args_from_config(
             {
