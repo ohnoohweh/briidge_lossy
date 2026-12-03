@@ -57,6 +57,7 @@ public final class ObstacleBridgeLinuxServiceSocketOwner: @unchecked Sendable {
     private let debugEnabled: Bool
     private let debugSink: ((String, [String: String]) -> Void)?
     private let queue: DispatchQueue
+    // OBSTACLEBRIDGE-CONCURRENCY: serial; test=tcpListenerSplitsMaximumRecordBeforeChannelMuxFraming
     /// A TCP read becomes the body of a ChannelMux DATA frame.  Reserve the
     /// portable frame header so a full local read still fits the configured
     /// transport record budget (notably myUDP's 65,535-byte maximum).
