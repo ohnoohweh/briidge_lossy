@@ -123,6 +123,7 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
         self.secureLink = secureLink
         self.overlayAdapter = nil
         self.secureLinkServer = secureLinkServer
+        // OBSTACLEBRIDGE-CONCURRENCY: serial; test=myudpForegroundOwnerRetainsDistinctAuthenticatedPeerProjections
         self.deliveryFence = secureLinkServer != nil ? .init() : nil
         self.snapshot = .init(transport: transport.rawValue, state: "connected", attempts: 1, failureReason: nil)
         lowerSession.onLivenessSample = { [weak self] delayMilliseconds in
@@ -137,6 +138,7 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
         self.secureLink = secureLink
         self.overlayAdapter = nil
         self.secureLinkServer = secureLinkServer
+        // OBSTACLEBRIDGE-CONCURRENCY: serial; test=myudpForegroundOwnerRetainsDistinctAuthenticatedPeerProjections
         self.deliveryFence = secureLinkServer != nil ? .init() : nil
         self.snapshot = .init(transport: transport.rawValue, state: "connected", attempts: 1, failureReason: nil)
         lowerSession.onLivenessSample = { [weak self] delayMilliseconds in
@@ -374,6 +376,7 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
                 do {
                     payload = try handleReceivedWire(lowerSession.receive())
                 } catch ObstacleBridgeSecureLinkPSKClientError.replayedFrame where transport == .myudp {
+                    // OBSTACLEBRIDGE-CONCURRENCY: serial; test=myudpForegroundOwnerRetainsDistinctAuthenticatedPeerProjections
                     // The reliable myUDP engine can surface a duplicate
                     // authenticated delivery-fence acknowledgement while its
                     // send window drains.  SecureLink correctly rejects the

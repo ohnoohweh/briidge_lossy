@@ -341,6 +341,7 @@ public final class ObstacleBridgeLinuxMyUDPPSKListener {
         }
         lock.unlock()
         if box.authenticated {
+            // OBSTACLEBRIDGE-CONCURRENCY: lock; test=myudpForegroundOwnerRetainsDistinctAuthenticatedPeerProjections
             // myUDP may retransmit the initial SecureLink handshake while
             // its reliable send window drains.  Those CLIENT_HELLO and
             // CLIENT_PROOF records have already been consumed by this
