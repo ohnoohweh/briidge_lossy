@@ -104,22 +104,28 @@ struct ObstacleBridgeWebSocketOverlayRuntimeTests {
             clientNonce: Data(repeating: 9, count: 32)
         )
         #expect(started.emittedFrames.count == 1)
-        let serverSecureLink = ObstacleBridgeSecureLinkPskRuntime(clientMode: false, psk: "adapter-psk")
-        let serverHello = serverSecureLink.handleInboundFrame(started.emittedFrames[0])
+        let server = ObstacleBridgeOverlayLayerTransportAdapter(
+            secureLinkAdapter: .init(
+                runtime: .init(clientMode: false, psk: "adapter-psk")
+            ),
+            peerAddressRuntime: .init(clientMode: false)
+        )
+        let serverHello = server.handleInboundFrame(started.emittedFrames[0])
         let clientProof = client.handleInboundFrame(serverHello.emittedFrames[0])
-        let serverAcknowledgement = serverSecureLink.handleInboundFrame(clientProof.emittedFrames[0])
+        let serverAcknowledgement = server.handleInboundFrame(clientProof.emittedFrames[0])
         let authenticated = client.handleInboundFrame(serverAcknowledgement.emittedFrames[0])
         let request = try #require(authenticated.emittedFrames.first)
-        #expect(request.prefix(4) == Data([0x4f, 0x42, 0x50, 0x41]))
+        #expect(ObstacleBridgeSecureLinkPskCodec.parseFrame(request)?.slType == 4)
 
-        let serverAddress = ObstacleBridgePeerAddressProtocolRuntime(clientMode: false)
-        let reply = serverAddress.handleInboundFrame(
+        let reply = server.handleInboundFrame(
             request,
             observedPeerHost: "2001:db8::47",
             observedPeerPort: 44321
         )
-        #expect(reply.emittedFrames.count == 1)
-        _ = client.handleInboundFrame(reply.emittedFrames[0])
+        #expect(!reply.emittedFrames.isEmpty)
+        for frame in reply.emittedFrames {
+            _ = client.handleInboundFrame(frame)
+        }
 
         #expect(client.observedPublicIPSnapshot() == "2001:db8::47")
         #expect(client.observedPublicPortSnapshot() == 44321)
