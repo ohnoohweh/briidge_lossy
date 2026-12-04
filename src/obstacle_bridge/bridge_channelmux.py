@@ -814,6 +814,11 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
         # Listener peers may legally reuse channel ids, so counters are scoped
         # to the peer session that receives the frame.
         self._mux_counters: dict[tuple[Optional[int], int, int], int] = {}
+        # Receive-side ChannelMux counters have the same ownership as send-side
+        # counters: one sequence for each peer/channel/protocol service.  A
+        # busy TCP service must therefore never make a UDP or TUN service look
+        # discontinuous (and vice versa).
+        self._mux_rx_counters: dict[tuple[int, int, int], int] = {}
 
         # MUX sender identity/epoch tracking
         self._mux_instance_id: int = random.getrandbits(64)
@@ -2332,6 +2337,11 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
             self._tun_chan_by_open_key.pop(key, None)
 
     def _reset_peer_open_channels(self, peer_key: int) -> None:
+        self._mux_rx_counters = {
+            key: counter
+            for key, counter in self._mux_rx_counters.items()
+            if key[0] != int(peer_key)
+        }
         # UDP channels created from OPEN
         for key, chan in list(self._udp_chan_by_open_key.items()):
             if int(key[0]) != int(peer_key):
@@ -4065,6 +4075,53 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
         nxt = (prev + 1) & 0xFFFF
         self._mux_counters[key] = nxt
         return nxt
+
+    def _admit_inbound_mux_counter(
+        self,
+        chan_id: int,
+        proto: "ChannelMux.Proto",
+        counter: int,
+        mtype: "ChannelMux.MType",
+        *,
+        peer_id: Optional[int] = None,
+    ) -> bool:
+        """Admit one wire counter in its peer/service-local sequence.
+
+        OPEN starts (or deliberately re-announces) a service at zero.  Every
+        other frame, including fragments and control chunks, advances only
+        that service's sequence.  The lower transport owns loss recovery, so
+        a gap here is a protocol violation rather than an invitation to
+        reorder application bytes.
+        """
+        key = (int(peer_id or 0), int(chan_id), int(proto))
+        received = int(counter) & 0xFFFF
+        if mtype == ChannelMux.MType.OPEN:
+            if received != 0:
+                self.log.warning(
+                    "[MUX] drop OPEN with nonzero counter peer=%s chan=%s proto=%s counter=%s",
+                    key[0], chan_id, proto.name, received,
+                )
+                return False
+            self._mux_rx_counters[key] = 0
+            return True
+
+        # Component adapters can be attached after a service OPEN has already
+        # been accepted (and catalog/control streams do not have an OPEN).
+        # Establish their observed starting point once; subsequent frames are
+        # still strictly service-local and contiguous.
+        if key not in self._mux_rx_counters:
+            self._mux_rx_counters[key] = received
+            return True
+        previous = self._mux_rx_counters[key]
+        expected = (previous + 1) & 0xFFFF
+        if received != expected:
+            self.log.warning(
+                "[MUX] drop counter discontinuity peer=%s chan=%s proto=%s expected=%s received=%s mtype=%s",
+                key[0], chan_id, proto.name, expected, received, mtype.name,
+            )
+            return False
+        self._mux_rx_counters[key] = received
+        return True
 
     def _next_udp_fragment_datagram_id(self) -> int:
         datagram_id = int(self._udp_frag_next_datagram_id) & 0xFFFFFFFF
@@ -6702,6 +6759,10 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
             return False
         chan_id, proto, counter, mtype, payload_mv = parsed
         payload = bytes(payload_mv)
+        if not self._admit_inbound_mux_counter(
+            chan_id, proto, counter, mtype, peer_id=peer_id
+        ):
+            return False
         if proto == ChannelMux.Proto.TUN and mtype in (ChannelMux.MType.DATA, ChannelMux.MType.DATA_FRAG):
             self._log_tun_packet_trace(
                 stage="overlay_rx_mux_payload",

@@ -83,6 +83,11 @@ to an authenticated peer session. A Python listener that serves multiple peers
 shall keep TCP socket ownership keyed by both peer and wire channel while
 preserving the original wire channel on every reply, so a reconnecting peer
 cannot route data to another peer that has the same active channel number.
+ChannelMux frame counters are likewise scoped to the authenticated peer and
+individual service channel/protocol tuple: `OPEN` starts at zero and later
+frames must advance only that service sequence. Interleaved TCP, UDP, and TUN
+services therefore do not create counter gaps for one another; a discontinuity
+is rejected without advancing the affected service.
 
 Implementation note: a native TCP service read may be 65,535 bytes, while its
 ChannelMux envelope occupies eight further wire bytes. The shared Swift TCP

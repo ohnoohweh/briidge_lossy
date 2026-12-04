@@ -1647,7 +1647,9 @@ Configured server-owned shared TUN interfaces stay open while overlay peers reco
 
 The shared Python/Swift ChannelMux fixture passes explicit inbound DATA and
 CLOSE counters for server and client paths to preserve the portable Core replay
-contract in parity tests.
+contract in parity tests. Those counters are independently sequenced for each
+authenticated peer and TCP, UDP, or TUN service channel, so interleaved
+services do not produce false discontinuities.
 
 The same Core contract reserves odd ChannelMux IDs for peer/client owners and
 even IDs for listener owners; Linux, macOS, and iOS use that shared allocation
@@ -1668,9 +1670,9 @@ Current snapshot from `python3 scripts/report_product_traceability.py`:
 
 | Product | Test files | Test defs |
 | --- | ---: | ---: |
-| Python CLI/runtime, including macOS Python | `81` | `1220` |
-| macOS Swift app | `1` | `97` |
-| iOS app/extension | `31` | `242` |
+| Python CLI/runtime, including macOS Python | `81` | `1225` |
+| macOS Swift app | `1` | `99` |
+| iOS app/extension | `31` | `243` |
 
 #### Requirement traceability
 

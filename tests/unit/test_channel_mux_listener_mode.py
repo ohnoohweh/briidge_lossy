@@ -163,6 +163,46 @@ class _CaptureWriter(_FakeBackpressureWriter):
         self.written.append(bytes(payload))
 
 
+def test_channelmux_inbound_counters_are_independent_per_service_channel():
+    """Interleaved TCP/UDP services each begin DATA at counter one."""
+    loop = asyncio.new_event_loop()
+    mux = ChannelMux(_FakeSession(connected=True), loop)
+    received = []
+    try:
+        mux._rx_udp = lambda chan, mtype, body, peer_id=None: received.append(
+            ("udp", chan, mtype, bytes(body), peer_id)
+        )
+        mux._rx_tcp = lambda chan, mtype, body, peer_id=None: received.append(
+            ("tcp", chan, mtype, bytes(body), peer_id)
+        )
+
+        def deliver(chan, proto, counter, mtype, body):
+            return mux._handle_app_payload_from_peer(
+                mux._pack_mux(chan, proto, counter, mtype, body), peer_id=44
+            )
+
+        assert deliver(7, ChannelMux.Proto.UDP, 0, ChannelMux.MType.OPEN, b"udp-open")
+        assert deliver(9, ChannelMux.Proto.TCP, 0, ChannelMux.MType.OPEN, b"tcp-open")
+        assert deliver(7, ChannelMux.Proto.UDP, 1, ChannelMux.MType.DATA, b"udp-one")
+        assert deliver(9, ChannelMux.Proto.TCP, 1, ChannelMux.MType.DATA, b"tcp-one")
+        assert deliver(7, ChannelMux.Proto.UDP, 2, ChannelMux.MType.DATA, b"udp-two")
+
+        # A gap is isolated to the TCP service and must not advance it.
+        assert not deliver(9, ChannelMux.Proto.TCP, 3, ChannelMux.MType.DATA, b"tcp-gap")
+        assert deliver(9, ChannelMux.Proto.TCP, 2, ChannelMux.MType.DATA, b"tcp-two")
+
+        assert received == [
+            ("udp", 7, ChannelMux.MType.OPEN, b"udp-open", 44),
+            ("tcp", 9, ChannelMux.MType.OPEN, b"tcp-open", 44),
+            ("udp", 7, ChannelMux.MType.DATA, b"udp-one", 44),
+            ("tcp", 9, ChannelMux.MType.DATA, b"tcp-one", 44),
+            ("udp", 7, ChannelMux.MType.DATA, b"udp-two", 44),
+            ("tcp", 9, ChannelMux.MType.DATA, b"tcp-two", 44),
+        ]
+    finally:
+        loop.close()
+
+
 def test_channelmux_tcp_backpressure_is_demand_driven_and_cancelled_on_close():
     async def _run():
         mux = ChannelMux(_FakeSession(connected=True), asyncio.get_running_loop())

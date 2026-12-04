@@ -42,6 +42,46 @@ struct ObstacleBridgeChannelMuxSessionTests {
         #expect(session.snapshot().malformedFrames == 1)
     }
 
+    @Test func inboundCountersAreIndependentForInterleavedServices() throws {
+        let udp = ObstacleBridgeServiceSpec(
+            serviceID: 8, name: "dns",
+            listenProtocol: ObstacleBridgeChannelMuxSessionProtocol.udp.rawValue,
+            listenHost: "127.0.0.1", listenPort: 5353,
+            targetProtocol: ObstacleBridgeChannelMuxSessionProtocol.udp.rawValue,
+            targetHost: "127.0.0.1", targetPort: 5353
+        )
+        let tun = ObstacleBridgeServiceSpec(
+            serviceID: 9, name: "tun",
+            listenProtocol: ObstacleBridgeChannelMuxSessionProtocol.tun.rawValue,
+            listenHost: "10.0.0.1", listenPort: 0,
+            targetProtocol: ObstacleBridgeChannelMuxSessionProtocol.tun.rawValue,
+            targetHost: "10.0.0.2", targetPort: 0
+        )
+        let sender = ObstacleBridgeChannelMuxSession()
+        let receiver = ObstacleBridgeChannelMuxSession()
+        let opens = try [service, udp, tun].map { try sender.acceptLocal(service: $0) }
+            .compactMap { effects -> ObstacleBridgeChannelMuxSessionFrame? in
+                guard case .outbound(let frame) = effects.first else { return nil }
+                return frame
+            }
+        for open in opens { _ = try receiver.receive(open) }
+
+        let firstTCP = try #require(sender.localData(channelID: opens[0].channelID, payload: Data("tcp-1".utf8)).first)
+        let firstUDP = try #require(sender.localData(channelID: opens[1].channelID, payload: Data("udp-1".utf8)).first)
+        let firstTUN = try #require(sender.localData(channelID: opens[2].channelID, payload: Data("tun-1".utf8)).first)
+        let secondTCP = try #require(sender.localData(channelID: opens[0].channelID, payload: Data("tcp-2".utf8)).first)
+        let frames = [firstUDP, firstTUN, firstTCP, secondTCP]
+            .compactMap { effect -> ObstacleBridgeChannelMuxSessionFrame? in
+                guard case .outbound(let frame) = effect else { return nil }
+                return frame
+            }
+
+        #expect(frames.map(\.counter) == [1, 1, 1, 2])
+        for frame in frames {
+            #expect(try receiver.receive(frame).isEmpty == false)
+        }
+    }
+
     @Test func inboundServiceMayUseEphemeralLocalPort() throws {
         let session = ObstacleBridgeChannelMuxSession()
         let ephemeral = ObstacleBridgeServiceSpec(
