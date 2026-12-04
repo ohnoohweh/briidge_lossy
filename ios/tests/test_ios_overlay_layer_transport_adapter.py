@@ -136,10 +136,11 @@ def test_ios_overlay_layer_transport_adapter_wraps_compress_then_secure_link(tmp
                         body: Data(repeating: 0x42, count: 192)
                     )
 
-                    let clientQueued = try client.handleOutboundPayload(clientMux)
-                    guard let clientHello = clientQueued.emittedFrames.first else {
+                    let clientStarted = try client.handleTransportConnected()
+                    guard let clientHello = clientStarted.emittedFrames.first else {
                         throw ProbeError.badState("missing client hello")
                     }
+                    let clientQueued = try client.handleOutboundPayload(clientMux)
 
                     let serverHello = server.handleInboundFrame(clientHello)
                     guard let serverHelloFrame = serverHello.emittedFrames.first else {
@@ -232,7 +233,7 @@ def test_ios_overlay_layer_transport_adapter_wraps_compress_then_secure_link(tmp
     payload = json.loads(completed.stdout)
 
     assert payload == {
-        "queued_client_frames": 1,
+        "queued_client_frames": 0,
         "client_auth_frames": 1,
         "client_confirmed_frames": 1,
         "client_drain_frames": 1,

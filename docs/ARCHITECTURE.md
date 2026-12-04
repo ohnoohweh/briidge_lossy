@@ -15,7 +15,11 @@ The current runtime can be understood in eight layers:
 7. runner and process orchestration layer
 8. admin web and observability layer
 
-The peer-address protocol is a delivered transport-adjacent layer. It obtains the address observed by the connected peer before optional SecureLink processing, and does not change connection readiness. SecureLink remains a delivered runtime slice above it and below the compression/reliability path.
+The peer-address protocol is a delivered transport-adjacent control layer. When
+SecureLink is enabled, its request and reply are SecureLink-protected
+application records, processed after authentication and before the delivery
+fence or ChannelMux traffic. It does not change connection readiness.
+SecureLink remains a delivered runtime slice below compression/reliability.
 
 The cross-product Swift receive-ownership inventory and the remaining
 readiness conversions are maintained in [Swift Asynchronous I/O Boundary
@@ -631,7 +635,15 @@ Main contribution:
 
 ## 1a. Peer-address protocol layer
 
-The peer-address protocol is anchored immediately above the concrete transport and below optional SecureLink. On each client connection epoch it sends a small `OBPA` version-2 request. The server consumes that request and replies with the endpoint address and source port observed by its active transport peer. IPv4 replies contain four address bytes and IPv6 replies contain sixteen, followed by a two-byte network-order port; malformed or unrelated frames pass to the next layer unchanged.
+The peer-address protocol is anchored to the concrete transport. On each client
+connection epoch it sends a small `OBPA` version-2 request. When SecureLink is
+enabled, both request and reply are authenticated SecureLink application
+records, before delivery-fence or ChannelMux processing; the listener decrypts
+the request before consuming it and protects its reply. The server replies with
+the endpoint address and source port observed by its active transport peer.
+IPv4 replies contain four address bytes and IPv6 replies contain sixteen,
+followed by a two-byte network-order port; malformed or unrelated frames pass
+to the next layer unchanged.
 
 The client records only the most recent valid reply for its current transport epoch. The fields are published as `observed_public_ip` and `observed_public_port` in the active peer snapshot and rendered together as **Own Public IP** in the Transport section of the Peer page. It therefore shows the source tuple actually used by the selected overlay path, rather than a host-wide lookup result. IPv6 is rendered in brackets before the port. A dual-stack listener's IPv4-mapped IPv6 representation (`::ffff:a.b.c.d`) is encoded as the canonical IPv4 address so it remains unambiguous beside an IPv4 resolved peer. The layer is diagnostic only: a missing reply must never hold up overlay connection, SecureLink authentication, or ChannelMux readiness.
 

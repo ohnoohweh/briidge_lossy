@@ -232,9 +232,6 @@ public final class ObstacleBridgeLinuxMyUDPPSKListener {
         let server: ObstacleBridgeSecureLinkPSKServer
         let lock = NSLock()
         let available = DispatchSemaphore(value: 0)
-        /// Peer-address discovery is a lower-transport control protocol.  It
-        /// must be consumed before SecureLink sees application ciphertext.
-        let peerAddressRuntime = ObstacleBridgePeerAddressProtocolRuntime(clientMode: false)
         var authenticated = false
         var closed = false
         var payloads: [Data] = []
@@ -353,18 +350,6 @@ public final class ObstacleBridgeLinuxMyUDPPSKListener {
                (record.payload[1] == 1 || record.payload[1] == 3) {
                 return
             }
-            let endpoint = Self.endpoint(from: record.peerIdentity)
-            let peerAddress = box.peerAddressRuntime.handleInboundFrame(
-                record.payload,
-                observedPeerHost: endpoint?.host,
-                observedPeerPort: endpoint?.port
-            )
-            if peerAddress.consumed {
-                for reply in peerAddress.emittedFrames {
-                    try listener.send(reply, to: record.peerIdentity, epoch: epoch)
-                }
-                return
-            }
             if !box.append(record.payload) { remove(box, epoch: epoch) }
             return
         }
@@ -407,7 +392,13 @@ public final class ObstacleBridgeLinuxMyUDPPSKListener {
             receive: { try box.next() },
             close: { [weak self, weak box] in if let box { self?.remove(box, epoch: epoch) } }
         )
-        return ObstacleBridgeLinuxConfiguredSession(lowerSession: raw, secureLink: nil, secureLinkServer: box.server, transport: .myudp)
+        return ObstacleBridgeLinuxConfiguredSession(
+            lowerSession: raw,
+            secureLink: nil,
+            secureLinkServer: box.server,
+            transport: .myudp,
+            observedPeerEndpoint: Self.endpoint(from: box.identity)
+        )
     }
 
     private func remove(_ box: PeerBox, epoch: UInt64 = 1) {

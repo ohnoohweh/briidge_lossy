@@ -73,6 +73,7 @@ ARC-CMP-001:
     - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeOverlayCoordinatorTests.swift::defaultRetryPolicyDoesNotTerminallyExhaustAnEnabledClient
     - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeOverlayCoordinatorTests.swift::unreachablePreferredCandidateAdvancesToFallbackBeforeAnyRetryExhaustion
     - swift/Tests/ObstacleBridgeLinuxAdapterTests/ObstacleBridgeLinuxLiveRuntimeTests.swift::silentMyudpPeerKeepsLiveRuntimeConnectedWhileCoreTimersRun
+    - swift/Tests/ObstacleBridgeLinuxAdapterTests/ObstacleBridgeLinuxLiveRuntimeTests.swift::myudpForegroundOwnerRetainsDistinctAuthenticatedPeerProjections
     - ios/tests/test_ios_packet_tunnel_provider_probe.py::test_ios_packet_tunnel_provider_probe_keeps_udp_client_retryable_after_repeated_disconnects
     - tests/unit/test_swift_memory_safety_guard.py::test_rejects_new_unbounded_persistent_data_queue
     - tests/unit/test_swift_memory_safety_guard.py::test_rejects_pending_data_field_and_dictionary_value_without_allowlist
