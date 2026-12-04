@@ -25,6 +25,8 @@ ARC-CMP-001:
   # SecureLink before asserting retained ChannelMux TCP carriage after peer
   # confirmation; the Linux Python reference peer implements that same fence
   # over myUDP while preserving lower datagram acknowledgement handling.
+  # Its peer-address request/reply is protected by SecureLink and consumes its
+  # directional counter before the delivery fence or ChannelMux records.
   # portable plan comparisons deliberately omit per-process token material;
   # foreground stop withdraws service-socket ownership deterministically.
   # Receive-idle coverage keeps a delayed UDP port-unreachable retryable.

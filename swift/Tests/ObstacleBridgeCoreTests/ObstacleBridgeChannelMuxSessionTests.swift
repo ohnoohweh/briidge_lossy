@@ -63,6 +63,12 @@ struct ObstacleBridgeChannelMuxSessionTests {
         #expect(sender.snapshot().activeTCPChannels == 0)
     }
 
+    @Test func serviceRejectIsKnownToTheCompressionVocabulary() {
+        #expect(ObstacleBridgeMuxCompression.knownBaseMessageTypes.contains(
+            ObstacleBridgeChannelMuxMessageType.serviceReject.rawValue
+        ))
+    }
+
     @Test func inboundCountersAreIndependentForInterleavedServices() throws {
         let udp = ObstacleBridgeServiceSpec(
             serviceID: 8, name: "dns",

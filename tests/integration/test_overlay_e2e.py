@@ -510,18 +510,25 @@ class LinuxSwiftSecureLinkPeer:
             raise RuntimeError('Linux Swift SecureLink client proof mismatch')
         acknowledgement = self._header(4, session_id, 1)
         send(acknowledgement + ChaCha20Poly1305(server_to_client).encrypt(b'\0' * 4 + (1).to_bytes(8, 'big'), b'', acknowledgement))
-        # Peer-address discovery is a lower-transport control exchange. It
-        # completes after SecureLink authentication and is not application data.
+        # Peer-address discovery is below the delivery fence but remains a
+        # protected SecureLink application record. It consumes the next
+        # directional counter before normal fence or ChannelMux traffic.
         address_request = receive()
-        if address_request != b'OBPA\x02\x01\x00':
+        if ChaCha20Poly1305(client_to_server).decrypt(
+            b'\0' * 4 + (2).to_bytes(8, 'big'), address_request[20:], address_request[:20],
+        ) != b'OBPA\x02\x01\x00':
             raise RuntimeError('Linux Swift peer-address request mismatch')
-        send(b'OBPA\x02\x02\x04\x7f\x00\x00\x01' + (443).to_bytes(2, 'big'))
+        address_response = b'OBPA\x02\x02\x04\x7f\x00\x00\x01' + (443).to_bytes(2, 'big')
+        address_header = self._header(4, session_id, 2)
+        send(address_header + ChaCha20Poly1305(server_to_client).encrypt(
+            b'\0' * 4 + (2).to_bytes(8, 'big'), address_response, address_header,
+        ))
         # Every transport uses the common delivery fence above SecureLink.
         # myUDP additionally keeps its native datagram acknowledgement path
         # below this envelope, so the reference peer must process both rather
         # than treating a fence PING as a legacy application record.
-        client_counter = 2
-        server_counter = 2
+        client_counter = 3
+        server_counter = 3
         delivered_client_sequence = 0
         server_sequence = 0
 
