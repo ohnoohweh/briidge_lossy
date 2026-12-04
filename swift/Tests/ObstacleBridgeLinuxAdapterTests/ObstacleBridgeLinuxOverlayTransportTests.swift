@@ -1364,14 +1364,33 @@ final class PythonOverlayPeer {
                 cn=hello[20:52]; sn=bytes(range(32)); psk=b'linux-swift-psk'
                 proof=hmac.new(psk,b'obstaclebridge-securelink-server-proof-v1|'+sid.to_bytes(8,'big')+cn+sn,hashlib.sha256).digest(); send(header(2,sid,0)+sn+b'\\x01'+proof,counter,peer)
                 salt=hashlib.sha256(psk).digest(); info=b'obstaclebridge-securelink-psk-v1|'+sid.to_bytes(8,'big')+cn+sn; material=expand(hmac.new(salt,psk+cn+sn,hashlib.sha256).digest(),info,64); c2s,s2c=material[:32],material[32:]
-                client_proof,counter,peer=recv(3); assert ChaCha20Poly1305(c2s).decrypt(b'\\0'*4+(1).to_bytes(8,'big'),client_proof[20:],client_proof[:20])==b''; ack=header(4,sid,1); send(ack+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+(1).to_bytes(8,'big'),b'',ack),counter,peer)
+                client_proof,counter,peer=recv(4); assert ChaCha20Poly1305(c2s).decrypt(b'\\0'*4+(1).to_bytes(8,'big'),client_proof[20:],client_proof[:20])==b''; ack=header(4,sid,1); send(ack+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+(1).to_bytes(8,'big'),b'',ack),counter,peer)
+                # Peer-address discovery is an authenticated application
+                # record below the delivery fence. Complete it before the
+                # fence PING or test data.
+                address_request,counter,peer=recv(4); address_counter=int.from_bytes(address_request[12:20],'big'); address_plain=ChaCha20Poly1305(c2s).decrypt(b'\\0'*4+address_counter.to_bytes(8,'big'),address_request[20:],address_request[:20]); assert address_plain==b'OBPA\\x02\\x01\\x00'; address_reply=header(4,sid,address_counter); address_body=b'OBPA\\x02\\x02\\x04\\x7f\\x00\\x00\\x01'+(443).to_bytes(2,'big'); send(address_reply+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+address_counter.to_bytes(8,'big'),address_body,address_reply),counter,peer)
                 if MODE_STALE and epoch == 1:
                     send(stale,counter+1,peer)
                     try: s.settimeout(1); s.recvfrom(1452)
                     except OSError: pass
                     continue
-                app,counter,peer=recv(4); plain=ChaCha20Poly1305(c2s).decrypt(b'\\0'*4+(2).to_bytes(8,'big'),app[20:],app[:20]); response=header(4,sid,2); send(response+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+(2).to_bytes(8,'big'),b'python:'+plain,response),counter,peer)
+                app,counter,peer=recv(4); app_counter=int.from_bytes(app[12:20],'big'); plain=ChaCha20Poly1305(c2s).decrypt(b'\\0'*4+app_counter.to_bytes(8,'big'),app[20:],app[:20])
+                # Configured Swift sessions establish delivery-fence readiness
+                # before forwarding application payloads. Reply to that PING,
+                # then unwrap and answer the following fenced DATA record.
+                if plain[:6] == b'OBRT\\x01\\x01':
+                    pong=b'OBRT\\x01\\x02'+bytes(8)+plain[14:22]+bytes(8); response=header(4,sid,app_counter); send(response+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+app_counter.to_bytes(8,'big'),pong,response),counter,peer)
+                    app,counter,peer=recv(4); app_counter=int.from_bytes(app[12:20],'big'); plain=ChaCha20Poly1305(c2s).decrypt(b'\\0'*4+app_counter.to_bytes(8,'big'),app[20:],app[:20]); assert plain[:6] == b'OBRT\\x01\\x00'; response=header(4,sid,app_counter); body=b'OBRT\\x01\\x00'+(1).to_bytes(8,'big')+b'python:'+plain[14:]; send(response+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+app_counter.to_bytes(8,'big'),body,response),counter,peer)
+                else:
+                    response=header(4,sid,app_counter); send(response+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+app_counter.to_bytes(8,'big'),b'python:'+plain,response),counter,peer)
                 stale=response
+            # The final delivery-fence acknowledgement is one-way. Keep the
+            # UDP port bound long enough to consume it, avoiding an ICMP
+            # refusal racing the caller's successful final reply.
+            try:
+                s.settimeout(0.2)
+                while True: s.recvfrom(1452)
+            except OSError: pass
             s.close()
             """
         }
