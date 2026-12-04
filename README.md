@@ -1279,7 +1279,7 @@ Observability:
 
 - `/api/status` omits compression counters; compression telemetry is peer-scoped
 - `/api/peers` includes per-peer `compress_layer` counters and peer traffic rates
-- WebAdmin shows compression statistics only inside peer rows
+- WebAdmin shows compression statistics only inside peer rows; an enabled layer with no attempted-compression input reports `0.0%` savings rather than `n/a`
 - On peer servers, WebAdmin shows compression on peer rows only for connected peer rows where the peer client activated compression
 
 To explicitly run without compression on both peers, set:

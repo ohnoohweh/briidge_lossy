@@ -59,6 +59,7 @@ The active testing focus on this branch is:
 - Their concurrent xdist cases allocate overlay, service, target, and Admin ports from worker-partitioned ranges, preventing released ephemeral-port collisions during catalog replacement and withdrawal.
 - directional SecureLink and myUDP-boundary observability: client-to-server and server-to-client protected-frame totals (including protected confirmation/control frames), client-originated drops, and protocol frames crossing to/from SecureLink; the Linux myUDP owner records its boundary counters during handshake, rekey, and application framing, while its common peer row aggregates actual ChannelMux service byte/message counters from the owned connection rows
 - WebAdmin peer ownership grouping for connection, protocol, ChannelMux, and TUN diagnostics, including ChannelMux-owned candidate/restart timers and persistent visibility for enabled SecureLink and Compression layers
+- WebAdmin compression rendering keeps an enabled peer with no eligible compression input distinct from an unavailable metric by displaying `0.0%` savings; a source-level unit gate protects that operator-facing idle state
 - shared-TUN routing, ownership, anti-spoofing, throttling, and elevated Linux validation
 - WebAdmin parity across Python, macOS Swift, and iOS Swift-backed runtimes; Python delivery-fence ping/pong diagnostics inherit the `channel_mux.log_channel_mux` component level so routine acknowledgement traffic cannot flood DEBUG output independently
 - the macOS Swift parity runner's WebSocket payload-size assertions call the

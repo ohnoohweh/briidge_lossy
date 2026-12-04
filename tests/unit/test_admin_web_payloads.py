@@ -1682,6 +1682,11 @@ class AdminWebPayloadTests(unittest.TestCase):
                 self.assertIn("renderMetric('Reported Status', layerStatus('secure_link')", text)
                 self.assertIn("renderMetric('SecureLink Phase', secureLink.state", text)
                 self.assertIn("renderMetric('Reported Status', layerStatus('compression')", text)
+                self.assertIn(
+                    ": (compressEnabled ? 0 : null);",
+                    text,
+                    "an enabled idle compression layer must display zero savings, not n/a",
+                )
                 self.assertIn("if (normalized === 'connected') return 'role-pill role-server';", text)
                 self.assertIn("if (normalized === 'disconnected') return 'role-pill role-disconnected';", text)
                 self.assertIn(".conn-table .role-disconnected", (repo_root / "admin_web" / "style.css").read_text(encoding="utf-8"))
