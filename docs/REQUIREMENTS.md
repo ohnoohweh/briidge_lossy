@@ -79,6 +79,9 @@ peer-address request and reply are SecureLink-protected application records
 below the delivery fence; mixed Python/native reference peers shall consume
 and answer them with the next directional SecureLink counter before treating
 later records as delivery-fence or ChannelMux traffic.
+The peer-address wrapper shall sit outside the SecureLink and compression
+wrappers, so both the request and its reply use the decoded authenticated
+application path rather than raw lower-transport records.
 Native accepted-peer listeners shall decrypt that control record before
 consuming it and SecureLink-protect the reflected reply, so it cannot be
 mistaken for raw lower-transport traffic.

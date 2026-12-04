@@ -593,7 +593,7 @@ REQ-AUT-020:
     - tests/unit/test_runner_overlay_transports.py::test_build_sessions_from_overlay_wraps_supported_transports_with_compress_layer
     - tests/unit/test_runner_overlay_transports.py::test_build_sessions_from_overlay_enables_compress_layer_by_default
     - tests/unit/test_runner_overlay_transports.py::test_build_sessions_from_overlay_keeps_passive_compress_decoder_on_listener
-    - tests/unit/test_runner_overlay_transports.py::test_build_sessions_from_overlay_wraps_compress_layer_above_secure_link
+    - tests/unit/test_runner_overlay_transports.py::test_build_sessions_from_overlay_wraps_peer_address_above_compress_and_secure_link
     - ios/tests/test_ios_overlay_layer_transport_adapter.py::test_ios_overlay_layer_transport_adapter_wraps_compress_then_secure_link
     - tests/unit/test_channel_mux_swift_parity.py::test_swift_overlay_stack_default_compress_client_matches_python
     - swift/Tests/ObstacleBridgeLinuxAdapterTests/ObstacleBridgeLinuxOverlayTransportTests.swift::compressionSnapshotCountsCompressedUncompressedAndRejectedFrames

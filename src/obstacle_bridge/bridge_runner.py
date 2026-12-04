@@ -3801,9 +3801,13 @@ class Runner:
                 session = WebSocketSession.from_args(session_args)
             else:
                 session = UdpSession.from_args(session_args)
-            wrapped = Runner._wrap_peer_address_protocol(session_args, choice, session)
-            wrapped = Runner._maybe_wrap_secure_link(session_args, choice, wrapped)
+            # Peer-address control is a decoded application record: place it
+            # outside SecureLink (and compression) so client discovery waits
+            # for authenticated transport state and both directions traverse
+            # the protected frame counters before the delivery fence.
+            wrapped = Runner._maybe_wrap_secure_link(session_args, choice, session)
             wrapped = Runner._maybe_wrap_compress_layer(session_args, choice, wrapped)
+            wrapped = Runner._wrap_peer_address_protocol(session_args, choice, wrapped)
             wrapped = Runner._wrap_delivery_fence(choice, wrapped)
             out.append((choice, wrapped))
         return out

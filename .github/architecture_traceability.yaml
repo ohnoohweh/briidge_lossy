@@ -892,7 +892,7 @@ ARC-CMP-004:
     - tests/unit/test_runner_overlay_transports.py::test_build_sessions_from_overlay_wraps_supported_transports_with_compress_layer
     - tests/unit/test_runner_overlay_transports.py::test_build_sessions_from_overlay_enables_compress_layer_by_default
     - tests/unit/test_runner_overlay_transports.py::test_build_sessions_from_overlay_keeps_passive_compress_decoder_on_listener
-    - tests/unit/test_runner_overlay_transports.py::test_build_sessions_from_overlay_wraps_compress_layer_above_secure_link
+    - tests/unit/test_runner_overlay_transports.py::test_build_sessions_from_overlay_wraps_peer_address_above_compress_and_secure_link
     - tests/unit/test_runner_overlay_transports.py::test_request_overlay_reconnect_targets_matching_peer_id_only
     - tests/unit/test_runner_overlay_transports.py::test_request_overlay_reconnect_rejects_unknown_peer_id
     - tests/unit/test_runner_overlay_transports.py::test_request_overlay_reconnect_myudp_target_falls_back_to_runner_restart
@@ -1399,7 +1399,7 @@ ARC-CMP-007:
     - tests/unit/test_runner_overlay_transports.py::test_build_sessions_from_overlay_wraps_supported_transports_with_compress_layer
     - tests/unit/test_runner_overlay_transports.py::test_build_sessions_from_overlay_enables_compress_layer_by_default
     - tests/unit/test_runner_overlay_transports.py::test_build_sessions_from_overlay_keeps_passive_compress_decoder_on_listener
-    - tests/unit/test_runner_overlay_transports.py::test_build_sessions_from_overlay_wraps_compress_layer_above_secure_link
+    - tests/unit/test_runner_overlay_transports.py::test_build_sessions_from_overlay_wraps_peer_address_above_compress_and_secure_link
     - tests/unit/test_admin_web_payloads.py::test_build_status_payload_omits_peer_scoped_secure_link_summary
     - tests/unit/test_admin_web_payloads.py::test_build_peers_payload_includes_secure_link_rows
   integration_tests:
