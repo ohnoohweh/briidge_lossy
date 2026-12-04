@@ -1370,6 +1370,7 @@ ARC-CMP-006:
     # authenticated startup reports bounded tails from both runtime processes.
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_python_runtime_linux_swift_service_round_trip
     # Includes bounded listener-service recovery after Python peer replacement.
+    # Exercises protected peer-address endpoint handoff before listener-owned service traffic.
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_linux_swift_listener_python_runtime_service_round_trip
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_python_peer_linux_swift_remote_catalog_listener_round_trip
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_tcp_secure_link_psk_happy_path

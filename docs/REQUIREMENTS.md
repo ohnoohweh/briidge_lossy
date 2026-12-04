@@ -85,6 +85,8 @@ application path rather than raw lower-transport records.
 Native accepted-peer listeners shall decrypt that control record before
 consuming it and SecureLink-protect the reflected reply, so it cannot be
 mistaken for raw lower-transport traffic.
+Stream listeners shall carry the accepted peer endpoint into that authenticated
+handler so the reflected address reply remains available after handoff.
 
 Implementation note: ChannelMux channel identifiers are wire identifiers scoped
 to an authenticated peer session. A Python listener that serves multiple peers

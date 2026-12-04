@@ -643,9 +643,9 @@ def test_linux_swift_myudp_reference_peer_uses_delivery_fence() -> None:
     received = iter([
         bytes(hello),
         client_proof,
-        b"OBPA\x02\x01\x00",
-        protected_client_record(2, DeliveryFenceCodec.encode_ping(11, 0, 0)),
-        protected_client_record(3, DeliveryFenceCodec.encode_data(1, b"payload")),
+        protected_client_record(2, b"OBPA\x02\x01\x00"),
+        protected_client_record(3, DeliveryFenceCodec.encode_ping(11, 0, 0)),
+        protected_client_record(4, DeliveryFenceCodec.encode_data(1, b"payload")),
     ])
     sent: list[bytes] = []
 
@@ -656,7 +656,7 @@ def test_linux_swift_myudp_reference_peer_uses_delivery_fence() -> None:
         ChaCha20Poly1305(server_to_client).decrypt(
             b"\0" * 4 + counter.to_bytes(8, "big"), wire[20:], wire[:20],
         )
-        for counter, wire in ((2, sent[3]), (3, sent[4]), (4, sent[5]))
+        for counter, wire in ((3, sent[3]), (4, sent[4]), (5, sent[5]))
     ]
     pong = DeliveryFenceCodec.decode(decrypted[0])
     data = DeliveryFenceCodec.decode(decrypted[1])

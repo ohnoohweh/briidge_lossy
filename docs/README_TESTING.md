@@ -326,6 +326,7 @@ pytest -q tests/integration/test_overlay_e2e.py -k myudp_runtime_probe_recovers_
 pytest -q tests/integration/test_overlay_e2e.py -k foreground_runtime_lifecycle
 pytest -q tests/integration/test_overlay_e2e.py -k python_peer_linux_swift_service_round_trip
 pytest -q tests/integration/test_overlay_e2e.py -k python_runtime_linux_swift_service_round_trip
+# Confirms protected peer-address discovery survives TCP/WS listener handoff.
 pytest -q tests/integration/test_overlay_e2e.py -k linux_swift_listener_python_runtime_service_round_trip
 pytest -q tests/integration/test_overlay_e2e.py -k remote_catalog_listener_round_trip
 pytest -q tests/integration/test_overlay_e2e.py -k 'linux_swift_supervises_logging_worker or linux_swift_proxy_logs_follow_collector or linux_swift_proxy_component_log_level'
