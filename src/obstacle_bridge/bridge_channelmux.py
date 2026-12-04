@@ -262,6 +262,11 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
         DATA_FRAG = 5  # UDP service datagram fragment
         REMOTE_SERVICES_SET_V2_CHUNK = 6  # chunked control payload for oversized REMOTE_SERVICES_SET_V2
         OPEN_CHUNK = 7  # chunked control payload for oversized OPEN
+        SERVICE_REJECT = 8  # receiver rejected DATA for a channel lifecycle state
+
+    class ServiceRejectReason(enum.IntEnum):
+        NOT_OPEN = 1
+        CLOSED = 2
 
     @dataclass(frozen=True)
     class ServiceSpec:
@@ -819,6 +824,10 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
         # busy TCP service must therefore never make a UDP or TUN service look
         # discontinuous (and vice versa).
         self._mux_rx_counters: dict[tuple[int, int, int], int] = {}
+        # A small, expiring tombstone table distinguishes DATA that raced a
+        # CLOSE from DATA that arrived before any OPEN.  It is deliberately
+        # bounded: lifecycle feedback must not become a peer-controlled cache.
+        self._closed_mux_channels: dict[tuple[int, int, int], float] = {}
 
         # MUX sender identity/epoch tracking
         self._mux_instance_id: int = random.getrandbits(64)
@@ -1995,8 +2004,11 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
     # MUX v2 header: chan_id(2) | proto(1) | counter(2) | mtype(1) | data_len(2)
     MUX_HDR = struct.Struct(">HBHBH")
     UDP_FRAG_HDR = struct.Struct(">IHH")
+    SERVICE_REJECT_HDR = struct.Struct(">BB")  # rejected message type, lifecycle reason
     UDP_FRAG_REASSEMBLY_TTL_S = 10.0
     UDP_FRAG_MAX_INFLIGHT = 256
+    SERVICE_REJECT_TOMBSTONE_TTL_S = 30.0
+    SERVICE_REJECT_TOMBSTONE_CAP = 1024
 
     @staticmethod
     def _resolve_session_max_app_payload(session: ISession) -> int:
@@ -4121,6 +4133,92 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
             )
             return False
         self._mux_rx_counters[key] = received
+        return True
+
+    def _remember_closed_mux_channel(
+        self, chan_id: int, proto: "ChannelMux.Proto", *, peer_id: Optional[int] = None
+    ) -> None:
+        now = time.monotonic()
+        cutoff = now - self.SERVICE_REJECT_TOMBSTONE_TTL_S
+        self._closed_mux_channels = {
+            key: seen for key, seen in self._closed_mux_channels.items() if seen >= cutoff
+        }
+        key = (int(peer_id or 0), int(chan_id), int(proto))
+        self._closed_mux_channels[key] = now
+        while len(self._closed_mux_channels) > self.SERVICE_REJECT_TOMBSTONE_CAP:
+            self._closed_mux_channels.pop(next(iter(self._closed_mux_channels)))
+
+    def _clear_closed_mux_channel(
+        self, chan_id: int, proto: "ChannelMux.Proto", *, peer_id: Optional[int] = None
+    ) -> None:
+        self._closed_mux_channels.pop((int(peer_id or 0), int(chan_id), int(proto)), None)
+
+    def _service_reject_reason(
+        self, chan_id: int, proto: "ChannelMux.Proto", *, peer_id: Optional[int] = None
+    ) -> "ChannelMux.ServiceRejectReason":
+        key = (int(peer_id or 0), int(chan_id), int(proto))
+        seen = self._closed_mux_channels.get(key)
+        if seen is not None and (time.monotonic() - seen) <= self.SERVICE_REJECT_TOMBSTONE_TTL_S:
+            return ChannelMux.ServiceRejectReason.CLOSED
+        return ChannelMux.ServiceRejectReason.NOT_OPEN
+
+    def _send_service_reject(
+        self,
+        chan_id: int,
+        proto: "ChannelMux.Proto",
+        rejected_mtype: "ChannelMux.MType",
+        *,
+        peer_id: Optional[int] = None,
+    ) -> None:
+        """Send a bounded, counter-independent lifecycle rejection.
+
+        A receiver may have no outbound service state at all when it rejects
+        DATA before OPEN, so this record deliberately does not consume a
+        service counter.  SERVICE_REJECT is never rejected in return.
+        """
+        reason = self._service_reject_reason(chan_id, proto, peer_id=peer_id)
+        payload = self.SERVICE_REJECT_HDR.pack(int(rejected_mtype), int(reason))
+        try:
+            if not self.session.is_connected():
+                return
+            wire = self._pack_mux(chan_id, proto, 0, ChannelMux.MType.SERVICE_REJECT, payload)
+            try:
+                self.session.send_app(wire, peer_id=peer_id)
+            except TypeError:
+                self.session.send_app(wire)
+            self.log.info(
+                "[MUX] SERVICE_REJECT peer=%s chan=%s proto=%s rejected=%s reason=%s",
+                peer_id, chan_id, proto.name, rejected_mtype.name, reason.name,
+            )
+        except Exception as exc:
+            self.log.debug("[MUX] SERVICE_REJECT send failed: %r", exc)
+
+    def _handle_service_reject(
+        self, chan_id: int, proto: "ChannelMux.Proto", payload: bytes, *, peer_id: Optional[int] = None
+    ) -> bool:
+        if len(payload) != self.SERVICE_REJECT_HDR.size:
+            self.log.warning("[MUX] drop malformed SERVICE_REJECT chan=%s proto=%s", chan_id, proto.name)
+            return False
+        rejected_raw, reason_raw = self.SERVICE_REJECT_HDR.unpack(payload)
+        try:
+            rejected = ChannelMux.MType(rejected_raw)
+            reason = ChannelMux.ServiceRejectReason(reason_raw)
+        except ValueError:
+            self.log.warning("[MUX] drop invalid SERVICE_REJECT chan=%s proto=%s", chan_id, proto.name)
+            return False
+        if rejected not in (ChannelMux.MType.DATA, ChannelMux.MType.DATA_FRAG):
+            self.log.warning("[MUX] drop SERVICE_REJECT for non-data mtype=%s", rejected.name)
+            return False
+        self.log.info(
+            "[MUX] SERVICE_REJECT received peer=%s chan=%s proto=%s rejected=%s reason=%s; retiring local channel",
+            peer_id, chan_id, proto.name, rejected.name, reason.name,
+        )
+        if proto == ChannelMux.Proto.TCP:
+            self._rx_tcp(chan_id, ChannelMux.MType.CLOSE, b"", peer_id=peer_id)
+        elif proto == ChannelMux.Proto.UDP:
+            self._rx_udp_close(chan_id, peer_id=peer_id)
+        elif proto == ChannelMux.Proto.TUN:
+            self._rx_tun_close(chan_id, peer_id=peer_id)
         return True
 
     def _next_udp_fragment_datagram_id(self) -> int:
@@ -6436,7 +6534,7 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
                 dev = self._tun_by_chan.get(chan)
             if dev is None:
                 self._record_tun_receive(peer_id, "data_no_device")
-                self.log.warning("[TUN] chan=%s DATA not routed yet (no device)", chan)
+                self._send_service_reject(chan, ChannelMux.Proto.TUN, ChannelMux.MType.DATA, peer_id=peer_id)
                 return
             self._record_local_tun_traffic(chan, inbound=True)
             owner_peer_id = int(peer_id) if peer_id is not None else self._chan_owner_peer_id.get(int(chan))
@@ -6546,7 +6644,7 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
         if dev is None:
             dev = self._tun_by_chan.get(chan)
         if dev is None:
-            self.log.warning("[TUN] chan=%s fragment not routed yet (no device)", chan)
+            self._send_service_reject(chan, ChannelMux.Proto.TUN, ChannelMux.MType.DATA_FRAG, peer_id=peer_id)
             return
         if len(payload) < ChannelMux.UDP_FRAG_HDR.size:
             self.log.warning("[TUN] chan=%s fragment too short (%d bytes)", chan, len(payload))
@@ -6594,6 +6692,7 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
         self._rx_tun_data(chan, bytes(assembled), peer_id=peer_id)
 
     def _rx_tun_close(self, chan: int, *, peer_id: Optional[int] = None) -> None:
+        self._remember_closed_mux_channel(chan, ChannelMux.Proto.TUN, peer_id=peer_id)
         if peer_id is not None:
             dev = self._tun_by_peer_chan.pop((int(peer_id), int(chan)), None)
             if dev is not None:
@@ -6759,10 +6858,16 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
             return False
         chan_id, proto, counter, mtype, payload_mv = parsed
         payload = bytes(payload_mv)
+        # SERVICE_REJECT is deliberately counter-independent: it can be sent
+        # before the rejecting peer has an outbound OPEN for this service.
+        if mtype == ChannelMux.MType.SERVICE_REJECT:
+            return self._handle_service_reject(chan_id, proto, payload, peer_id=peer_id)
         if not self._admit_inbound_mux_counter(
             chan_id, proto, counter, mtype, peer_id=peer_id
         ):
             return False
+        if mtype == ChannelMux.MType.OPEN:
+            self._clear_closed_mux_channel(chan_id, proto, peer_id=peer_id)
         if proto == ChannelMux.Proto.TUN and mtype in (ChannelMux.MType.DATA, ChannelMux.MType.DATA_FRAG):
             self._log_tun_packet_trace(
                 stage="overlay_rx_mux_payload",
@@ -6844,15 +6949,18 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
         elif mtype == ChannelMux.MType.OPEN_CHUNK:
             self._rx_open_chunk(chan_id, ChannelMux.Proto.UDP, data, peer_id=peer_id)
         elif mtype == ChannelMux.MType.DATA:
-            self._rx_udp_data(chan_id, data)
+            self._rx_udp_data(chan_id, data, peer_id=peer_id)
         elif mtype == ChannelMux.MType.DATA_FRAG:
-            self._rx_udp_fragment(chan_id, data)
+            self._rx_udp_fragment(chan_id, data, peer_id=peer_id)
         elif mtype == ChannelMux.MType.CLOSE:
-            self._rx_udp_close(chan_id)
+            self._rx_udp_close(chan_id, peer_id=peer_id)
         else:
             self.log.warning(f"[APP] Unknwown mtype to dispatch UDP:{mtype}")
 
-    def _rx_udp_fragment(self, chan: int, payload: bytes) -> None:
+    def _rx_udp_fragment(self, chan: int, payload: bytes, peer_id: Optional[int] = None) -> None:
+        if not self._udp_channel_is_open(chan):
+            self._send_service_reject(chan, ChannelMux.Proto.UDP, ChannelMux.MType.DATA_FRAG, peer_id=peer_id)
+            return
         if len(payload) < ChannelMux.UDP_FRAG_HDR.size:
             self.log.warning("[UDP] chan=%s fragment too short (%d bytes)", chan, len(payload))
             return
@@ -6929,7 +7037,7 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
         if cursor != int(total_len):
             return
         self._udp_frag_rx.pop(key, None)
-        self._rx_udp_data(chan, bytes(assembled))
+        self._rx_udp_data(chan, bytes(assembled), peer_id=peer_id)
 
 
     def _rx_udp_open(self, chan: int, payload: bytes, peer_id: Optional[int] = None) -> None:
@@ -7059,13 +7167,23 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
         self.loop.create_task(_mk())
 
     # --- ChannelMux._rx_udp_data (drop-in replacement) ---
-    def _rx_udp_data(self, chan: int, data: bytes) -> None:
+    def _udp_channel_is_open(self, chan: int) -> bool:
+        return (
+            chan in self._udp_by_chan
+            or chan in self._udp_client_transports
+            or chan in self._udp_open_key_by_chan
+        )
+
+    def _rx_udp_data(self, chan: int, data: bytes, peer_id: Optional[int] = None) -> None:
         """
         UDP RX demux:
         1) If this chan is mapped to a local UDP 'client' (server role), sendto(addr) and RETURN.
         2) Else, if there is a connected client-side UDP transport, sendto(peer) and RETURN.
         3) Else, queue in the early buffer for this chan (preserve datagram boundaries).
         """
+        if not self._udp_channel_is_open(chan):
+            self._send_service_reject(chan, ChannelMux.Proto.UDP, ChannelMux.MType.DATA, peer_id=peer_id)
+            return
         ctr = self._ctr(ChannelMux.Proto.UDP, chan)
         ctr.msgs_in += 1
         ctr.bytes_in += len(data)        
@@ -7168,7 +7286,8 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
             self.log.debug(f"[NET] logging failed : %r",e)
             pass           
 
-    def _rx_udp_close(self, chan: int) -> None:
+    def _rx_udp_close(self, chan: int, peer_id: Optional[int] = None) -> None:
+        self._remember_closed_mux_channel(chan, ChannelMux.Proto.UDP, peer_id=peer_id)
         # Client role cleanup
         tr = self._udp_client_transports.pop(chan, None)
         self._udp_client_last_ts.pop(chan, None)
@@ -7602,6 +7721,9 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
             )
             tup = self._tcp_by_chan.get(local_chan)
             if not tup:
+                if open_key is None:
+                    self._send_service_reject(chan, ChannelMux.Proto.TCP, ChannelMux.MType.DATA, peer_id=peer_id)
+                    return
                 self._tcp_pending_data.setdefault(local_chan, []).append(data)
                 self._warning_with_channel_dump(
                     "[TCP] chan=%s DATA not routed yet (writer not ready); buffered %dB (pending=%d)",
@@ -7649,6 +7771,7 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
 
         # CLOSE
         if mtype == ChannelMux.MType.CLOSE:
+            self._remember_closed_mux_channel(chan, ChannelMux.Proto.TCP, peer_id=peer_id)
             self._cancel_backpressure_task(local_chan)
             tup = self._tcp_by_chan.pop(local_chan, None)
             role = self._tcp_role_by_chan.pop(local_chan, None)
@@ -8031,6 +8154,12 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
                 self.log.debug(f"{basestr} DATA_FRAG short len={payload_len}")
         if mtype == ChannelMux.MType.CLOSE and info_enabled:
             self.log.info(f"{basestr} CLOSE")
+        if mtype == ChannelMux.MType.SERVICE_REJECT and info_enabled:
+            if payload_len == ChannelMux.SERVICE_REJECT_HDR.size:
+                rejected, reason = ChannelMux.SERVICE_REJECT_HDR.unpack(_payload())
+                self.log.info(f"{basestr} SERVICE_REJECT rejected={rejected} reason={reason}")
+            else:
+                self.log.info(f"{basestr} SERVICE_REJECT invalid len={payload_len}")
 
     def _dbg_parse_open_v4(self, payload: bytes) -> str:
         try:

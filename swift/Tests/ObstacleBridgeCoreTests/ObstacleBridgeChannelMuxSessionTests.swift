@@ -36,10 +36,31 @@ struct ObstacleBridgeChannelMuxSessionTests {
         #expect(try session.receive(.init(channelID: 12, protocolType: ObstacleBridgeChannelMuxSessionProtocol.tcp.rawValue, counter: 0, messageType: ObstacleBridgeChannelMuxSessionMessageType.open.rawValue, body: openBody)) == [.connectLocal(channelID: 12, service: service)])
         #expect(try session.receive(.init(channelID: 12, protocolType: ObstacleBridgeChannelMuxSessionProtocol.tcp.rawValue, counter: 1, messageType: ObstacleBridgeChannelMuxSessionMessageType.data.rawValue, body: Data([1]))) == [.writeLocal(channelID: 12, payload: Data([1]))])
         #expect(try session.receive(.init(channelID: 12, protocolType: ObstacleBridgeChannelMuxSessionProtocol.tcp.rawValue, counter: 2, messageType: ObstacleBridgeChannelMuxSessionMessageType.close.rawValue, body: Data())) == [.closeLocal(channelID: 12)])
-        #expect(throws: ObstacleBridgeChannelMuxSessionError.unknownChannel) {
-            try session.receive(.init(channelID: 12, protocolType: ObstacleBridgeChannelMuxSessionProtocol.tcp.rawValue, counter: 3, messageType: ObstacleBridgeChannelMuxSessionMessageType.data.rawValue, body: Data()))
-        }
-        #expect(session.snapshot().malformedFrames == 1)
+        #expect(try session.receive(.init(channelID: 12, protocolType: ObstacleBridgeChannelMuxSessionProtocol.tcp.rawValue, counter: 3, messageType: ObstacleBridgeChannelMuxSessionMessageType.data.rawValue, body: Data())) == [
+            .outbound(.init(channelID: 12, protocolType: ObstacleBridgeChannelMuxSessionProtocol.tcp.rawValue, counter: 0, messageType: ObstacleBridgeChannelMuxSessionMessageType.serviceReject.rawValue, body: Data([ObstacleBridgeChannelMuxSessionMessageType.data.rawValue, ObstacleBridgeChannelMuxServiceRejectReason.closed.rawValue])))
+        ])
+        #expect(session.snapshot().malformedFrames == 0)
+    }
+
+    @Test func dataBeforeOpenGetsFeedbackAndFeedbackRetiresSenderChannel() throws {
+        let receiver = ObstacleBridgeChannelMuxSession()
+        let rejected = try receiver.receive(.init(
+            channelID: 41, protocolType: ObstacleBridgeChannelMuxSessionProtocol.udp.rawValue,
+            counter: 1, messageType: ObstacleBridgeChannelMuxSessionMessageType.data.rawValue, body: Data([1])
+        ))
+        #expect(rejected == [
+            .outbound(.init(channelID: 41, protocolType: ObstacleBridgeChannelMuxSessionProtocol.udp.rawValue, counter: 0, messageType: ObstacleBridgeChannelMuxSessionMessageType.serviceReject.rawValue, body: Data([ObstacleBridgeChannelMuxSessionMessageType.data.rawValue, ObstacleBridgeChannelMuxServiceRejectReason.notOpen.rawValue])))
+        ])
+
+        let sender = ObstacleBridgeChannelMuxSession()
+        let effects = try sender.acceptLocal(service: service)
+        guard case .outbound(let open) = try #require(effects.first) else { Issue.record("missing OPEN"); return }
+        #expect(try sender.receive(.init(
+            channelID: open.channelID, protocolType: open.protocolType, counter: 0,
+            messageType: ObstacleBridgeChannelMuxSessionMessageType.serviceReject.rawValue,
+            body: Data([ObstacleBridgeChannelMuxSessionMessageType.data.rawValue, ObstacleBridgeChannelMuxServiceRejectReason.notOpen.rawValue])
+        )) == [.closeLocal(channelID: open.channelID)])
+        #expect(sender.snapshot().activeTCPChannels == 0)
     }
 
     @Test func inboundCountersAreIndependentForInterleavedServices() throws {

@@ -203,6 +203,55 @@ def test_channelmux_inbound_counters_are_independent_per_service_channel():
         loop.close()
 
 
+def test_channelmux_rejects_data_without_an_open_and_sender_retires_channel():
+    loop = asyncio.new_event_loop()
+    session = _FakeSession(connected=True)
+    mux = ChannelMux(session, loop)
+    try:
+        # The receiver has no admitted UDP OPEN, so DATA cannot enter its
+        # early buffer. It returns a fixed, counter-independent rejection.
+        assert mux._handle_app_payload_from_peer(
+            mux._pack_mux(17, ChannelMux.Proto.UDP, 1, ChannelMux.MType.DATA, b"early"),
+            peer_id=44,
+        )
+        rejected = mux._unpack_mux(session.sent[-1])
+        assert rejected is not None
+        chan, proto, counter, mtype, body = rejected
+        assert (chan, proto, counter, mtype, bytes(body)) == (
+            17, ChannelMux.Proto.UDP, 0, ChannelMux.MType.SERVICE_REJECT,
+            bytes((ChannelMux.MType.DATA, ChannelMux.ServiceRejectReason.NOT_OPEN)),
+        )
+
+        # Once a peer has closed the channel, the same bounded feedback says
+        # CLOSED instead of NOT_OPEN.
+        mux._rx_udp_close(17, peer_id=44)
+        assert mux._handle_app_payload_from_peer(
+            mux._pack_mux(17, ChannelMux.Proto.UDP, 2, ChannelMux.MType.DATA, b"late"),
+            peer_id=44,
+        )
+        rejected = mux._unpack_mux(session.sent[-1])
+        assert rejected is not None
+        assert bytes(rejected[4]) == bytes((ChannelMux.MType.DATA, ChannelMux.ServiceRejectReason.CLOSED))
+
+        # A sender receiving the feedback performs the corrective action: it
+        # retires its local channel instead of continuing to emit invalid DATA.
+        transport = _FakeBackpressureTransport()
+        writer = _FakeBackpressureWriter(transport)
+        mux._tcp_by_chan[33] = (1, writer)
+        mux._tcp_open_key_by_chan[33] = (44, 33, 1, "127.0.0.1", 1, 1, "127.0.0.1", 2)
+        assert mux._handle_app_payload_from_peer(
+            mux._pack_mux(
+                33, ChannelMux.Proto.TCP, 0, ChannelMux.MType.SERVICE_REJECT,
+                bytes((ChannelMux.MType.DATA, ChannelMux.ServiceRejectReason.CLOSED)),
+            ),
+            peer_id=44,
+        )
+        assert 33 not in mux._tcp_by_chan
+        assert transport.closed
+    finally:
+        loop.close()
+
+
 def test_channelmux_tcp_backpressure_is_demand_driven_and_cancelled_on_close():
     async def _run():
         mux = ChannelMux(_FakeSession(connected=True), asyncio.get_running_loop())

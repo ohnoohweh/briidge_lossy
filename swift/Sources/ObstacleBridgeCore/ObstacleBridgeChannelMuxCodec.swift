@@ -1,7 +1,7 @@
 import Foundation
 
 public enum ObstacleBridgeChannelMuxProtocol: UInt8, Sendable { case udp = 0, tcp = 1, tun = 2 }
-public enum ObstacleBridgeChannelMuxMessageType: UInt8, Sendable { case data = 0, open = 1, close = 2, remoteServicesSetV1 = 3, remoteServicesSetV2 = 4, dataFragment = 5, remoteServicesSetV2Chunk = 6, openChunk = 7 }
+public enum ObstacleBridgeChannelMuxMessageType: UInt8, Sendable { case data = 0, open = 1, close = 2, remoteServicesSetV1 = 3, remoteServicesSetV2 = 4, dataFragment = 5, remoteServicesSetV2Chunk = 6, openChunk = 7, serviceReject = 8 }
 
 public struct ObstacleBridgeChannelMuxFrame: Equatable, Sendable {
     public let channelID: UInt16

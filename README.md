@@ -671,6 +671,10 @@ socket ownership while returning replies with the peer's original channel ID,
 so one reconnecting client cannot collide with another active client's reused
 channel number.
 
+For service-state mistakes, ChannelMux returns compact feedback instead of
+silently buffering stray payload: DATA received before OPEN or after CLOSE is
+rejected, and the sender retires its corresponding local channel.
+
 #### Reverse service publishing with `--remote-servers`
 
 `--remote-servers` lets one peer ask the connected peer to expose listeners and bridge them to peer-local targets.
