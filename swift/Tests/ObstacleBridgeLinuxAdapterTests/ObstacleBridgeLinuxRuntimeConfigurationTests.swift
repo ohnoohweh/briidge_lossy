@@ -217,16 +217,17 @@ struct ObstacleBridgeLinuxRuntimeConfigurationTests {
         var boundaryDirections: [String] = []
         let lower = ObstacleBridgeLinuxOverlayTransportSession(
             exchange: { wire in
-                if wire.prefix(4) == Data([0x4f, 0x42, 0x50, 0x41]) {
-                    let response = peerAddressServer.handleInboundFrame(
-                        wire, observedPeerHost: "203.0.113.47", observedPeerPort: 44321
-                    )
-                    return try #require(response.emittedFrames.first)
-                }
                 if server.state.sessionID == 0 {
                     return try server.handleClientHello(wire, serverNonce: Data(repeating: 7, count: 32))
                 }
-                return try server.handleClientProof(wire)
+                if !server.state.authenticated { return try server.handleClientProof(wire) }
+                let response = peerAddressServer.handleInboundFrame(
+                    try server.unprotect(wire), observedPeerHost: "203.0.113.47", observedPeerPort: 44321
+                )
+                guard let reply = response.emittedFrames.first else {
+                    throw ObstacleBridgeLinuxOverlayTransportError.invalidFrame
+                }
+                return try server.protect(reply)
             },
             secureLinkBoundary: { boundaryDirections.append($0) },
             close: {}
@@ -252,6 +253,7 @@ struct ObstacleBridgeLinuxRuntimeConfigurationTests {
     @Test func streamHandshakeDrainsPeerAddressAndFenceRepliesBeforeReceiveOwnership() throws {
         let psk = Data("stream-bootstrap-psk".utf8)
         let server = try ObstacleBridgeSecureLinkPSKServer(psk: psk)
+        let peerAddressServer = ObstacleBridgePeerAddressProtocolRuntime(clientMode: false)
         var exchanges = 0
         let lower = ObstacleBridgeLinuxOverlayTransportSession(
             exchange: { wire in
@@ -262,10 +264,12 @@ struct ObstacleBridgeLinuxRuntimeConfigurationTests {
                 if !server.state.authenticated {
                     return try server.handleClientProof(wire)
                 }
-                if wire.prefix(4) == Data([0x4f, 0x42, 0x50, 0x41]) {
-                    return Data([0x4f, 0x42, 0x50, 0x41, 0x02, 0x02, 0x04, 127, 0, 0, 1, 0x01, 0xbb])
-                }
-                let ping = try ObstacleBridgeDeliveryFenceCodec.decode(server.unprotect(wire))
+                let plaintext = try server.unprotect(wire)
+                let peerAddress = peerAddressServer.handleInboundFrame(
+                    plaintext, observedPeerHost: "127.0.0.1", observedPeerPort: 443
+                )
+                if let reply = peerAddress.emittedFrames.first { return try server.protect(reply) }
+                let ping = try ObstacleBridgeDeliveryFenceCodec.decode(plaintext)
                 #expect(ping.kind == .ping)
                 return try server.protect(ObstacleBridgeDeliveryFenceCodec.encodePong(
                     echoTxNS: try ObstacleBridgeDeliveryFenceCodec.pingFields(ping.body).txNS,
@@ -293,6 +297,7 @@ struct ObstacleBridgeLinuxRuntimeConfigurationTests {
     @Test func streamHandshakeWritesPeerFenceAcknowledgementAfterQueuedProbe() throws {
         let psk = Data("stream-bootstrap-peer-ping-psk".utf8)
         let server = try ObstacleBridgeSecureLinkPSKServer(psk: psk)
+        let peerAddressServer = ObstacleBridgePeerAddressProtocolRuntime(clientMode: false)
         var exchanges = 0
         var sent: [Data] = []
         let lower = ObstacleBridgeLinuxOverlayTransportSession(
@@ -304,10 +309,12 @@ struct ObstacleBridgeLinuxRuntimeConfigurationTests {
                 if !server.state.authenticated {
                     return try server.handleClientProof(wire)
                 }
-                if wire.prefix(4) == Data([0x4f, 0x42, 0x50, 0x41]) {
-                    return Data([0x4f, 0x42, 0x50, 0x41, 0x02, 0x02, 0x04, 127, 0, 0, 1, 0x01, 0xbb])
-                }
-                let ping = try ObstacleBridgeDeliveryFenceCodec.decode(server.unprotect(wire))
+                let plaintext = try server.unprotect(wire)
+                let peerAddress = peerAddressServer.handleInboundFrame(
+                    plaintext, observedPeerHost: "127.0.0.1", observedPeerPort: 443
+                )
+                if let reply = peerAddress.emittedFrames.first { return try server.protect(reply) }
+                let ping = try ObstacleBridgeDeliveryFenceCodec.decode(plaintext)
                 #expect(ping.kind == .ping)
                 return try server.protect(ObstacleBridgeDeliveryFenceCodec.encodePing(
                     txNS: 31, echoNS: 0, deliveredSequence: 0

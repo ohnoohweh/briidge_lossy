@@ -386,6 +386,7 @@ public final class ObstacleBridgeLinuxMyUDPPSKListener {
     }
 
     private func configuredSession(for box: PeerBox, epoch: UInt64) -> ObstacleBridgeLinuxConfiguredSession {
+        // OBSTACLEBRIDGE-CONCURRENCY: serial; test=myudpForegroundOwnerRetainsDistinctAuthenticatedPeerProjections
         let raw = ObstacleBridgeLinuxOverlayTransportSession(
             exchange: { payload in try self.listener.send(payload, to: box.identity, epoch: epoch); return try box.next() },
             send: { payload in try self.listener.send(payload, to: box.identity, epoch: epoch) },

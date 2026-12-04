@@ -140,8 +140,6 @@ def test_ios_overlay_layer_transport_adapter_wraps_compress_then_secure_link(tmp
                     guard let clientHello = clientStarted.emittedFrames.first else {
                         throw ProbeError.badState("missing client hello")
                     }
-                    let clientQueued = try client.handleOutboundPayload(clientMux)
-
                     let serverHello = server.handleInboundFrame(clientHello)
                     guard let serverHelloFrame = serverHello.emittedFrames.first else {
                         throw ProbeError.badState("missing server hello")
@@ -173,10 +171,11 @@ def test_ios_overlay_layer_transport_adapter_wraps_compress_then_secure_link(tmp
                         transport: "myudp",
                         transportConnected: true
                     ).first(where: { $0["layer"] as? String == "peer_address_protocol" })
-                    let clientDrain = try client.drainOnePendingSecureLinkPayload()
-                    guard let flushedClientDataFrame = clientDrain.emittedFrames.first else {
-                        throw ProbeError.badState("missing flushed client data")
+                    let clientQueued = try client.handleOutboundPayload(clientMux)
+                    guard let flushedClientDataFrame = clientQueued.emittedFrames.first else {
+                        throw ProbeError.badState("missing client data")
                     }
+                    let clientDrain = try client.drainOnePendingSecureLinkPayload()
                     let serverData = server.handleInboundFrame(flushedClientDataFrame)
                     guard let deliveredClientMux = serverData.deliveredPayloads.first,
                           let unpackedClientMux = ObstacleBridgeChannelMuxCodec.unpackMux(deliveredClientMux)
@@ -233,10 +232,10 @@ def test_ios_overlay_layer_transport_adapter_wraps_compress_then_secure_link(tmp
     payload = json.loads(completed.stdout)
 
     assert payload == {
-        "queued_client_frames": 0,
+        "queued_client_frames": 1,
         "client_auth_frames": 1,
         "client_confirmed_frames": 1,
-        "client_drain_frames": 1,
+        "client_drain_frames": 0,
         "server_auth_frames": 1,
         "client_compress_applied": 1,
         "server_decompress_ok": 1,

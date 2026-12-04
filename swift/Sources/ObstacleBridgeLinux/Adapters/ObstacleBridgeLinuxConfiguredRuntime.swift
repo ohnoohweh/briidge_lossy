@@ -78,6 +78,7 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
     private let secureLink: ObstacleBridgeSecureLinkPSKClient?
     private let overlayAdapter: ObstacleBridgeOverlayLayerTransportAdapter?
     private let secureLinkServer: ObstacleBridgeSecureLinkPSKServer?
+    // OBSTACLEBRIDGE-CONCURRENCY: serial; test=myudpForegroundOwnerRetainsDistinctAuthenticatedPeerProjections
     /// A listener receives peer-address controls after SecureLink decrypts
     /// them. Keeping this Core runtime here prevents ciphertext from being
     /// mistaken for a lower-transport control record.
@@ -644,6 +645,7 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
         _ plaintext: Data,
         server: ObstacleBridgeSecureLinkPSKServer
     ) throws -> Data? {
+        // OBSTACLEBRIDGE-CONCURRENCY: serial; test=myudpForegroundOwnerRetainsDistinctAuthenticatedPeerProjections
         if let peerAddressRuntime {
             let peerAddress = peerAddressRuntime.handleInboundFrame(
                 plaintext,
