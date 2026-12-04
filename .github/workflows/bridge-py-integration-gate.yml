@@ -77,7 +77,7 @@ jobs:
             echo "changed=false" >> "$GITHUB_OUTPUT"
           fi
 
-          if printf '%s\n' "$changed_files" | grep -Eq '(^ios/|^src/|^tests/|^scripts/.*tun-hook.*|^ObstacleBridge\.py$|^pyproject\.toml$|\.(py|swift)$)'; then
+          if printf '%s\n' "$changed_files" | grep -Eq '(^ios/|^src/|^tests/|^scripts/.*tun-hook.*|^\.github/workflows/bridge-py-integration-gate\.yml$|^ObstacleBridge\.py$|^pyproject\.toml$|\.(py|swift)$)'; then
             echo "swift_changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "swift_changed=false" >> "$GITHUB_OUTPUT"
@@ -592,6 +592,18 @@ jobs:
           PYTHONPATH: .:src:ios/src
           OBSTACLEBRIDGE_REUSE_MACOS_BUILD: "1"
         run: pytest -vv --timeout=180 ios/tests/test_macos_swift_host_runner.py -k 'myudp_python_tcp_service_survives_ten_rekeys_with_two_clients'
+
+      - name: Qualify macOS Swift-to-Python myUDP reconnect with a live TCP stream
+        # The packaged macOS HostRunner is the client and the standard Python
+        # bridge is the listener. The exact Swift-client parameter sends a
+        # deterministic 4 KiB record before Admin-triggered reconnect, then
+        # proves the original TCP stream receives it byte-exactly afterward.
+        env:
+          PYTHONPATH: .:src:ios/src
+          OBSTACLEBRIDGE_REUSE_MACOS_BUILD: "1"
+        run: >
+          pytest -vv --timeout=180
+          'tests/integration/test_overlay_e2e.py::test_overlay_e2e_myudp_secure_tcp_stream_resumes_unconfirmed_random_bytes[swift-client]'
 
       - name: Qualify every SwiftPM concurrency owner with Thread Sanitizer
         # This exercises every executable/library test target that SwiftPM can
