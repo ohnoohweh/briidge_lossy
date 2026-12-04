@@ -2151,6 +2151,7 @@ extension PacketTunnelProvider: ObstacleBridgeAdminAPIStateProvider {
     }
 
     private func adminMetaSnapshotUncached(bridgeSnapshot: [String: Any]? = nil) -> [String: Any] {
+        // OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_ios_strict_concurrency_build_requires_zero_diagnostics
         let bridgeSnapshot = bridgeSnapshot ?? adminBridgeSnapshot()
         let startedAt = adminStartedAt(bridgeSnapshot: bridgeSnapshot)
         let runtimeConfig = adminRuntimeConfigPayload() ?? [:]

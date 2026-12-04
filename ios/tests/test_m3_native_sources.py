@@ -1560,6 +1560,8 @@ def test_channel_mux_tcp_transport_owner_source_exists() -> None:
     assert "pendingTCPWrites.removeAll()" in runtime
     assert "cancelTCPWriteDrain(chanID: frame.chanID)" in runtime
     assert "cancelTCPWriteDrain(chanID: chanID)" in runtime
+    assert "case .serviceReject:" in runtime
+    assert "tcp_service_reject_received" in runtime
     assert "sendOnTCPConnection(" not in runtime
 
 

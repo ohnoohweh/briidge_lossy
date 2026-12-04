@@ -33,6 +33,12 @@ from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from obstacle_bridge.bridge import AdminWebUI, CONFIG_SECRET_PREFIX, _decrypt_config_secret, _encrypt_config_secret
 from obstacle_bridge.bridge import Runner, build_runtime_args_from_config
+
+
+def test_shared_tcp_owner_recognizes_channelmux_service_reject() -> None:
+    owner = (SHARED_NATIVE_DIR / "ObstacleBridgeChannelMuxTCPTransportOwner.swift").read_text(encoding="utf-8")
+    assert "case .serviceReject:" in owner
+    assert "tcp_service_reject_received" in owner
 from obstacle_bridge.bridge_peer_worker import PeerStackWorker
 from obstacle_bridge.bridge_logging_worker import activate_managed_logging
 from obstacle_bridge.core import ObstacleBridgeClient
