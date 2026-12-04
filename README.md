@@ -673,7 +673,8 @@ channel number.
 
 For service-state mistakes, ChannelMux returns compact feedback instead of
 silently buffering stray payload: DATA received before OPEN or after CLOSE is
-rejected, and the sender retires its corresponding local channel.
+rejected with a WARNING log, and the sender retires its corresponding local
+channel.
 
 #### Reverse service publishing with `--remote-servers`
 

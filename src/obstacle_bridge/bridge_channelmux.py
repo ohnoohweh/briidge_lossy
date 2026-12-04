@@ -4186,7 +4186,7 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
                 self.session.send_app(wire, peer_id=peer_id)
             except TypeError:
                 self.session.send_app(wire)
-            self.log.info(
+            self.log.warning(
                 "[MUX] SERVICE_REJECT peer=%s chan=%s proto=%s rejected=%s reason=%s",
                 peer_id, chan_id, proto.name, rejected_mtype.name, reason.name,
             )
