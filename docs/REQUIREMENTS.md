@@ -82,6 +82,10 @@ later records as delivery-fence or ChannelMux traffic.
 The peer-address wrapper shall sit outside the SecureLink and compression
 wrappers, so both the request and its reply use the decoded authenticated
 application path rather than raw lower-transport records.
+It shall transparently forward the lower stream-record limit, because an outer
+delivery fence must reserve its envelope before ChannelMux selects a TCP read
+size; a peer-address control frame adds no ordinary-payload envelope of its
+own.
 Native accepted-peer listeners shall decrypt that control record before
 consuming it and SecureLink-protect the reflected reply, so it cannot be
 mistaken for raw lower-transport traffic.
@@ -103,7 +107,9 @@ Implementation note: a native TCP service read may be 65,535 bytes, while its
 ChannelMux envelope occupies eight further wire bytes. The shared Swift TCP
 runtime therefore segments stream reads at the transport-safe body boundary
 before handing them to myUDP; peer delivery preserves the original ordered TCP
-byte stream. The mixed Python-listener/Linux-native-client `tc11` E2E case
+byte stream. Python applies the same lower-record budget through its
+peer-address and delivery-fence wrappers before selecting its read boundary.
+The mixed Python-listener/Linux-native-client `tc11` E2E case
 obtains readiness from the native listener's Admin snapshot rather than opening
 a probe channel, then opens five such records concurrently to cross the default
 200-frame myUDP send window without contaminating that pressure measurement.

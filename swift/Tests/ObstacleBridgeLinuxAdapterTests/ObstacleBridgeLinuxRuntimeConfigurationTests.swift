@@ -921,7 +921,7 @@ struct ObstacleBridgeLinuxRuntimeConfigurationTests {
         ])
         #expect(bootstrap.transport == "tcp")
         #expect(bootstrap.transports == ["tcp"])
-        #expect(bootstrap.layersTopDown == ["delivery_fence", "compress_layer", "secure_link_psk", "tcp"])
+        #expect(bootstrap.layersTopDown == ["delivery_fence", "peer_address_protocol", "compress_layer", "secure_link_psk", "tcp"])
         #expect(bootstrap.compressWrapped)
         #expect(bootstrap.secureLinkMode == "psk")
     }
