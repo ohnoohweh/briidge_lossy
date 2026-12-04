@@ -13031,6 +13031,13 @@ def test_overlay_e2e_ws_secure_link_psk_reconnect_drops_stale_buffered_old_sessi
 
 @pytest.mark.integration
 @pytest.mark.slow
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        'known myUDP recovery defect: a listener child created after UDP source migration '
+        'reauthenticates without the client ChannelMux service lifecycle'
+    ),
+)
 def test_overlay_e2e_myudp_secure_link_psk_transport_outage_with_live_tcp_backlog_reauthenticates_cleanly(
     tmp_path: Path,
 ) -> None:
@@ -13095,7 +13102,7 @@ def test_overlay_e2e_myudp_secure_link_psk_transport_outage_with_live_tcp_backlo
             finally:
                 bulk_ready.set()
 
-        def build_proxy() -> UdpDelayLossProxy:
+        def build_proxy(*, upstream_source_port: int = proxy_forward_port) -> UdpDelayLossProxy:
             return UdpDelayLossProxy(
                 name='myudp_secure_link_transport_outage',
                 listen_host=loopback_v4,
@@ -13103,7 +13110,7 @@ def test_overlay_e2e_myudp_secure_link_psk_transport_outage_with_live_tcp_backlo
                 upstream_host=loopback_v4,
                 upstream_port=server_overlay_port,
                 forward_bind_host=loopback_v4,
-                forward_bind_port=proxy_forward_port,
+                forward_bind_port=upstream_source_port,
                 delay_ms=0,
                 log_path=tmp_path / 'myudp_secure_link_transport_outage_proxy.log',
             )
@@ -13112,6 +13119,7 @@ def test_overlay_e2e_myudp_secure_link_psk_transport_outage_with_live_tcp_backlo
             py, str(BRIDGE),
             '--overlay-transport', 'myudp',
             '--udp-bind', loopback_v4, '--udp-own-port', str(server_overlay_port),
+            '--channel-mux-egress', '{"mode":"direct"}',
             '--log', 'INFO', '--log-channel-mux', 'DEBUG', '--log-udp-session', 'DEBUG',
             '--log-file', str(server_app_log),
             '--config', missing_cfg, '--admin-web-port', '0',
@@ -13124,6 +13132,7 @@ def test_overlay_e2e_myudp_secure_link_psk_transport_outage_with_live_tcp_backlo
             '--udp-peer', loopback_v4, '--udp-peer-port', str(proxy_listen_port),
             '--udp-bind', loopback_v4, '--udp-own-port', '0',
             '--own-servers', f'tcp,{client_probe_port},{loopback_v4},tcp,{loopback_v4},{server_target_port}',
+            '--channel-mux-egress', '{"mode":"direct"}',
             '--log', 'INFO', '--log-channel-mux', 'DEBUG', '--log-udp-session', 'DEBUG',
             '--log-file', str(client_app_log),
             '--config', missing_cfg, '--admin-web-port', '0',
@@ -13239,7 +13248,13 @@ def test_overlay_e2e_myudp_secure_link_psk_transport_outage_with_live_tcp_backlo
                 f'errors={flood_errors!r}/{bulk_errors!r}'
             )
 
-            proxy.resume()
+            # A new internet connection changes the NAT mapping observed by
+            # the listener.  Recreate only the relay's upstream socket: the
+            # client keeps its configured myUDP peer, while the server sees a
+            # fresh UDP source tuple after the outage.
+            proxy.stop()
+            proxy = build_proxy(upstream_source_port=proxy_forward_port + 3)
+            proxy.start()
 
             _wait_log_occurrences(client_app_log, '[STATE] CONNECTED', 2, timeout=20.0)
             _wait_log_occurrences(server_app_log, '[STATE] CONNECTED', 2, timeout=20.0)
@@ -13315,7 +13330,29 @@ def test_overlay_e2e_myudp_secure_link_psk_transport_outage_with_live_tcp_backlo
                 after_sock.connect((loopback_v4, client_probe_port))
                 after_sock.sendall(b'GET /after HTTP/1.1\r\nHost: local\r\n\r\n')
                 after_reply = after_sock.recv(4096)
-            assert after_reply, 'expected post-recovery bulk TCP response'
+                assert after_reply, 'expected post-recovery bulk TCP response'
+
+                # SecureLink authentication alone is insufficient: this is
+                # the failure observed in the field, where the client still
+                # had local services but the replacement listener child had
+                # zero TCP/UDP/TUN services.  Require the server-side child
+                # to own the newly opened TCP channel while the socket lives.
+                deadline = time.time() + 8.0
+                last_server_peer = None
+                while time.time() < deadline:
+                    _code, server_peer_doc = fetch_json(
+                        f'http://127.0.0.1:{server_proc.admin_port}/api/peers', timeout=1.5,
+                    )
+                    last_server_peer = first_active_peer_row(server_peer_doc, transport='myudp')
+                    open_connections = last_server_peer.get('open_connections') or {}
+                    if int(open_connections.get('tcp') or 0) > 0:
+                        break
+                    time.sleep(0.1)
+                else:
+                    raise AssertionError(
+                        'server did not recreate a TCP service after myUDP outage and source migration; '
+                        f'peer={last_server_peer!r}'
+                    )
         finally:
             flood_stop.set()
             if flood_thread is not None:
