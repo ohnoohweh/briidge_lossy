@@ -8612,7 +8612,8 @@ def test_overlay_e2e_linux_swift_address_sanitizer_webadmin_and_logging_report_n
         assert status['logging_worker']['state'] == 'off'
         _, metadata = fetch_json(f'http://127.0.0.1:{admin_port}/api/meta', timeout=2)
         assert metadata['app'] == 'ObstacleBridgeLinux'
-        assert metadata['dashboard_enabled'] is True
+        assert 'dashboard_enabled' not in metadata
+        assert 'milestone' not in metadata
         _, logs = fetch_json(f'http://127.0.0.1:{admin_port}/api/logs?limit=20', timeout=2)
         assert logs['available'] is True
         assert logs['source'] == 'local'

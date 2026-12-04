@@ -1644,6 +1644,8 @@ class AdminWebPayloadTests(unittest.TestCase):
         self.assertTrue(payload["runtime_dependencies"]["ok"])
         self.assertEqual(payload["runtime_dependencies"]["install_hint"], "")
         self.assertNotIn("crypto_extract", payload)
+        self.assertNotIn("dashboard_enabled", payload)
+        self.assertNotIn("milestone", payload)
 
     def test_runtime_dependency_warning_text_is_backend_driven(self):
         repo_root = pathlib.Path(__file__).resolve().parents[2]

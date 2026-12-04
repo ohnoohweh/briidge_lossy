@@ -212,7 +212,7 @@ public enum ObstacleBridgeAdminSnapshotSupport {
         compressLayer: Any,
         extra: [String: Any] = [:]
     ) -> [String: Any] {
-        statusEnvelope(
+        var payload = statusEnvelope(
             runtimeOwner: runtimeOwner,
             runtimeMode: runtimeMode,
             adminWebName: adminWebName,
@@ -225,6 +225,9 @@ public enum ObstacleBridgeAdminSnapshotSupport {
             compressLayer: compressLayer,
             extra: extra
         )
+        payload.removeValue(forKey: "dashboard_enabled")
+        payload.removeValue(forKey: "milestone")
+        return payload
     }
 
     static func configEnvelope(config: [String: Any], schema: [String: Any]) -> [String: Any] {

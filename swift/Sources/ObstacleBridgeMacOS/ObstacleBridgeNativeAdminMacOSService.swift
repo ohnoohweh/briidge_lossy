@@ -51,8 +51,6 @@ enum ObstacleBridgeNativeAdminMacOSService {
                 "uptime_sec": max(0, Int(ProcessInfo.processInfo.systemUptime - startedAt)),
                 "admin_web_name": arguments["admin_web_name"] as? String ?? "",
                 "overlay_transport": arguments["overlay_transport"] ?? NSNull(),
-                "dashboard_enabled": arguments["dashboard"] ?? NSNull(),
-                "milestone": "C",
                 "build": status["build"] ?? [:],
                 "runtime_dependencies": ["ok": true, "missing": [], "install_hint": ""],
             ]

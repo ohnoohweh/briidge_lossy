@@ -709,8 +709,6 @@ public final class ObstacleBridgeLinuxAdminServer: @unchecked Sendable {
             "uptime_sec": max(0, Int(Date().timeIntervalSince(startedAt))),
             "admin_web_name": configuration["admin_web_name"] as? String ?? "",
             "overlay_transport": statusProvider().transport,
-            "dashboard_enabled": true,
-            "milestone": "C",
             "build": buildInfoProvider(),
             "runtime_dependencies": ["ok": true, "missing": [], "install_hint": ""],
         ]

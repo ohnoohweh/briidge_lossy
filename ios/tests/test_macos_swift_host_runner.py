@@ -1163,7 +1163,8 @@ def test_macos_packaged_host_runner_bootstraps_native_admin_child_and_exits_on_o
         assert metadata["platform"] == "macos"
         assert metadata["pid"] == process.pid
         assert isinstance(metadata["uptime_sec"], int) and metadata["uptime_sec"] >= 0
-        assert metadata["milestone"] == "C"
+        assert "dashboard_enabled" not in metadata
+        assert "milestone" not in metadata
         assert metadata["build"] == {"version": "native-test"}
 
         def fetch_snapshot(path: str, destination: dict[str, object]) -> None:

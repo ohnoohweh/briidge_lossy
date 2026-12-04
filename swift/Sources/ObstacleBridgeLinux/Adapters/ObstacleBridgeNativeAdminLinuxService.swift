@@ -222,7 +222,6 @@ public final class ObstacleBridgeNativeAdminLinuxService: @unchecked Sendable {
     private let startedAt = ProcessInfo.processInfo.systemUptime
     private let adminWebName: String
     private let overlayTransport: String
-    private let dashboardEnabled: Bool?
     private let telemetrySpoolDirectory: String
     private let queue = DispatchQueue(label: "org.obstaclebridge.linux.native-admin")
     private var listener: Int32 = -1
@@ -246,7 +245,6 @@ public final class ObstacleBridgeNativeAdminLinuxService: @unchecked Sendable {
         self.controlToken = (arguments["admin_web_token"] as? String) ?? ""
         self.adminWebName = (arguments["admin_web_name"] as? String) ?? ""
         self.overlayTransport = (arguments["overlay_transport"] as? String) ?? ""
-        self.dashboardEnabled = arguments["dashboard"] as? Bool
         self.telemetrySpoolDirectory = (arguments["telemetry_spool_directory"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         self.adminWebDirectory = URL(fileURLWithPath: (arguments["admin_web_dir"] as? String) ?? "./admin_web", isDirectory: true).standardizedFileURL
         self.security = ObstacleBridgeLinuxAdminSecurity(
@@ -931,8 +929,6 @@ public final class ObstacleBridgeNativeAdminLinuxService: @unchecked Sendable {
             "uptime_sec": max(0, Int(ProcessInfo.processInfo.systemUptime - startedAt)),
             "admin_web_name": adminWebName,
             "overlay_transport": overlayTransport,
-            "dashboard_enabled": dashboardEnabled ?? NSNull(),
-            "milestone": "C",
             "build": snapshot["build"] ?? [:],
             "runtime_dependencies": ["ok": true, "missing": [], "install_hint": ""],
         ]

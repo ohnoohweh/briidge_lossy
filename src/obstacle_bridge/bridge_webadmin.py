@@ -1814,8 +1814,6 @@ class AdminWebUI:
             "uptime_sec": int(time.monotonic() - self.started_monotonic),
             "admin_web_name": str(getattr(self.runner.args, "admin_web_name", "") or ""),
             "overlay_transport": getattr(self.runner.args, "overlay_transport", None),
-            "dashboard_enabled": getattr(self.runner.args, "dashboard", None),
-            "milestone": "C",
             "build": self._snapshot_component("build_info", _detect_build_info),
             "runtime_dependencies": _runtime_dependency_status_for_platform(platform),
         }
