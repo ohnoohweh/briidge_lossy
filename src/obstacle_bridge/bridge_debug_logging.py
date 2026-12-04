@@ -19,6 +19,7 @@ DEFAULT_FILE_LOG_TAIL_MAX_BYTES = 256 * 1024
 DEFAULT_FILE_LOG_TAIL_BLOCK_BYTES = 16 * 1024
 DEBUG_LOG_RING: Deque[str] = deque(maxlen=DEFAULT_ADMIN_WEB_LOG_MAX_LINES)
 _RUNTIME_TIMING_CALLBACK = None
+_LOG_LEVEL_PLACEHOLDERS = frozenset({"CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG", "NOTSET"})
 
 
 def set_runtime_timing_callback(callback) -> None:
@@ -211,6 +212,14 @@ class DebugLoggingConfigurator:
             )
 
     @staticmethod
+    def normalize_udp_log_target(value: Optional[str]) -> Optional[str]:
+        """Treat historic logger-level placeholders as an inactive UDP sink."""
+        target = str(value or "").strip()
+        if not target or target.upper() in _LOG_LEVEL_PLACEHOLDERS:
+            return None
+        return target
+
+    @staticmethod
     def from_args(args: argparse.Namespace) -> "DebugLoggingConfigurator":
         obj = DebugLoggingConfigurator(
             level_name=getattr(args, "log", "WARNING"),
@@ -226,9 +235,13 @@ class DebugLoggingConfigurator:
                 "admin_web_log_max_lines",
                 DEFAULT_ADMIN_WEB_LOG_MAX_LINES,
             ),
-            udp_target=getattr(args, "log_udp_target", None),
+            udp_target=DebugLoggingConfigurator.normalize_udp_log_target(
+                getattr(args, "log_udp_target", None)
+            ),
             udp_only=bool(getattr(args, "log_udp_only", False)),
-            admin_udp_target=getattr(args, "log_admin_udp_target", None),
+            admin_udp_target=DebugLoggingConfigurator.normalize_udp_log_target(
+                getattr(args, "log_admin_udp_target", None)
+            ),
         )
         for key, value in vars(args).items():
             if key.startswith("log_"):
@@ -278,9 +291,9 @@ class DebugLoggingConfigurator:
         self.truncate_on_start = bool(truncate_on_start)
         self.debug_to_stderr = debug_to_stderr
         self.admin_web_log_max_lines = max(1, int(admin_web_log_max_lines))
-        self.udp_target = str(udp_target or "").strip() or None
+        self.udp_target = self.normalize_udp_log_target(udp_target)
         self.udp_only = bool(udp_only)
-        self.admin_udp_target = str(admin_udp_target or "").strip() or None
+        self.admin_udp_target = self.normalize_udp_log_target(admin_udp_target)
 
     def apply(self) -> logging.Logger:
         root = logging.getLogger()

@@ -1809,7 +1809,8 @@ REQ-ADM-001:
   # lane runs ObstacleBridgeLinuxTunHelperAdapterTests, including host-local
   # authenticated-owner-loss helper qualification.
   # UDP logging targets remain direct host:port configuration values rather
-  # than being coerced into the adjacent logger-level selector vocabulary.
+  # than being coerced into the adjacent logger-level selector vocabulary;
+  # historic logger-level placeholders normalize to an inactive sink.
   # The remaining desktop logging-worker work is sequenced in macOS-only and
   # Linux-only packages. Their final comparison consumes the same bounded,
   # redacted contract and host-local evidence; it never requires a foreign
@@ -1974,6 +1975,7 @@ REQ-ADM-001:
     - tests/unit/test_debug_logging_aliases.py::test_log_file_moves_previous_session_to_lastsession_on_start
     - tests/unit/test_debug_logging_aliases.py::test_udp_receiver_serves_bounded_admin_log_query
     - tests/unit/test_debug_logging_aliases.py::test_udp_log_query_ignores_a_stale_reply_before_its_matching_reply
+    - tests/unit/test_debug_logging_aliases.py::test_legacy_udp_log_level_placeholder_disables_the_sink_without_stderr
     - tests/unit/test_native_log_collector.py::test_native_collector_accepts_python_records_and_queries
     - tests/unit/test_native_log_collector.py::test_native_collector_refuses_non_loopback_bind
     - tests/unit/test_native_log_supervisor.py::test_swift_host_logging_records_queries_and_restarts

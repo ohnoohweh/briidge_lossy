@@ -561,7 +561,7 @@ The runtime config surface reserves a `tun_execution` section for helper-backed 
 
 ## Configuration
 
-`debug_logging.log_file`, `ws_session.ws_peer`, and `proxy_provider.proxy_provider_worker_native_executable` accept a string or `null`. A null log file disables file logging; null peer and worker-path values leave those optional client targets unconfigured. Component logging settings such as `log_TUN_routing`, `log_admin_web`, `log_channel_mux`, and `log_compress_layer` are independent level settings, not global overrides. They default to `WARNING`, and an absent or invalid persisted value is normalized to that default. Supervised peer workers receive their parent component levels, so an explicit parent `log_runner: INFO` is retained in the child.
+`debug_logging.log_file`, `ws_session.ws_peer`, and `proxy_provider.proxy_provider_worker_native_executable` accept a string or `null`. A null log file disables file logging; null peer and worker-path values leave those optional client targets unconfigured. Component logging settings such as `log_TUN_routing`, `log_admin_web`, `log_channel_mux`, and `log_compress_layer` are independent level settings, not global overrides. They default to `WARNING`, and an absent or invalid persisted value is normalized to that default. `log_udp_target` and `log_admin_udp_target` remain endpoint fields: a historic level placeholder such as `CRITICAL` is normalized to an inactive sink rather than parsed as a host. Supervised peer workers receive their parent component levels, so an explicit parent `log_runner: INFO` is retained in the child.
 
 ### Best practice for editing parameters
 

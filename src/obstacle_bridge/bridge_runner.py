@@ -4057,6 +4057,12 @@ class ConfigAwareCLI:
             value = getattr(args, key, "WARNING")
             normalized = str(value).strip().upper() if isinstance(value, str) else ""
             setattr(args, key, normalized if normalized in allowed else "WARNING")
+        # Older generated configuration could place a component level such as
+        # "CRITICAL" in these endpoint fields.  A level is never a valid
+        # host:port target, so retain the documented inactive-sink behavior.
+        for key in ("log_udp_target", "log_admin_udp_target"):
+            if hasattr(args, key):
+                setattr(args, key, DebugLoggingConfigurator.normalize_udp_log_target(getattr(args, key)))
 
 
     def _log_registered_loggers(self)  -> None:
