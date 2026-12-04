@@ -30,6 +30,7 @@ class DeliveryFenceSession:
         self._log = logging.getLogger("delivery_fence")
         self._on_app: Optional[Callable[..., None]] = None
         self._on_state: Optional[Callable[[bool], None]] = None
+        self._on_peer_disconnect: Optional[Callable[[int], None]] = None
         self._on_transport_epoch_change: Optional[Callable[[int], None]] = None
         self._connection_lifecycle = ConnectionLifecycleEmitter()
         self._inner_epoch = 0
@@ -58,6 +59,9 @@ class DeliveryFenceSession:
         setter = getattr(inner, "set_on_connection_lifecycle", None)
         if callable(setter):
             setter(self._on_inner_lifecycle)
+        peer_disconnect_setter = getattr(inner, "set_on_peer_disconnect", None)
+        if callable(peer_disconnect_setter):
+            peer_disconnect_setter(self._on_inner_peer_disconnect)
 
     def __getattr__(self, name: str):
         """Keep controls and diagnostics of transparent inner layers reachable.
@@ -139,6 +143,8 @@ class DeliveryFenceSession:
     def set_on_state_change(self, cb: Callable[[bool], None]) -> None: self._on_state = cb
     def set_on_connection_lifecycle(self, cb: Callable[[Any], None]) -> None:
         self._connection_lifecycle.set_callback(cb)
+    def set_on_peer_disconnect(self, cb: Callable[[int], None]) -> None:
+        self._on_peer_disconnect = cb
     def set_on_peer_rx(self, cb: Callable[[int], None]) -> None: self._inner.set_on_peer_rx(cb)
     def set_on_peer_tx(self, cb: Callable[[int], None]) -> None: self._inner.set_on_peer_tx(cb)
     def set_on_peer_set(self, cb: Callable[[str, int], None]) -> None: self._inner.set_on_peer_set(cb)
@@ -221,6 +227,35 @@ class DeliveryFenceSession:
         # ChannelMux only receives transport-epoch resets for hard teardown.
         # A stream transport replacement handled by this fence deliberately
         # preserves its local TCP/UDP service channels.
+
+    def _on_inner_peer_disconnect(self, peer_id: int) -> None:
+        """Retire one listener peer's fence ledger before ChannelMux reuse.
+
+        A myUDP listener identifies peers by their UDP source tuple.  After a
+        network change the old tuple can remain in the listener table briefly
+        while the authenticated replacement peer has a new ID.  Keeping the
+        old fence's sequence and mux-channel maps makes its retained records
+        target the vanished peer and strands the replacement with no service
+        lifecycle.  This is deliberately peer-scoped: other listener peers
+        retain their delivery ledger unchanged.
+        """
+        key = self._key(peer_id)
+        pending = self._pending.pop(key, None)
+        if pending:
+            self._pending_bytes = max(0, self._pending_bytes - sum(len(frame) for frame in pending.values()))
+        self._next_sequence.pop(key, None)
+        self._delivered_sequence.pop(key, None)
+        self._confirmed_sequence.pop(key, None)
+        for mapping_key, local_channel in list(self._peer_mux_to_local.items()):
+            if int(mapping_key[0]) != key:
+                continue
+            self._peer_mux_to_local.pop(mapping_key, None)
+            self._local_mux_to_peer.pop(local_channel, None)
+        if callable(self._on_peer_disconnect):
+            try:
+                self._on_peer_disconnect(key)
+            except Exception:
+                self._log.debug("[DELIVERY-FENCE] peer disconnect callback failed peer_id=%s", key, exc_info=True)
 
     def _on_inner_app(self, payload: bytes, peer_id: Optional[int] = None) -> None:
         decoded = DeliveryFenceCodec.decode(payload)

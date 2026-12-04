@@ -8001,6 +8001,20 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
             }
         return out
 
+    def snapshot_peer_owned_channels(self) -> dict[int, set[int]]:
+        """Return live ChannelMux channel ownership for listener peers.
+
+        DeliveryFence deliberately hides its envelope from lower listener
+        transports, so their ``mux_chans`` diagnostic cannot observe a framed
+        ChannelMux OPEN.  The mux remains the authoritative owner once the
+        frame has been accepted.  Exposing that association keeps peer admin
+        metadata correct after a UDP source-tuple migration.
+        """
+        owned: dict[int, set[int]] = {}
+        for chan, peer_id in self._chan_owner_peer_id.items():
+            owned.setdefault(int(peer_id), set()).add(int(chan))
+        return owned
+
     # ---------- Logging helpers ----------
 
     def _udp_diag_stats(self, chan_id: int) -> str:

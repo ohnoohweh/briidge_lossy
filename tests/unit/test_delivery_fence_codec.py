@@ -32,6 +32,7 @@ class _Inner:
     def set_on_app_payload(self, callback): self.on_app = callback
     def set_on_state_change(self, callback): self.on_state = callback
     def set_on_connection_lifecycle(self, callback): self.on_lifecycle = callback
+    def set_on_peer_disconnect(self, callback): self.on_peer_disconnect = callback
     def is_connected(self): return self.connected
     def send_app(self, payload, peer_id=None): self.sent.append((bytes(payload), peer_id)); return len(payload)
     def get_max_app_payload_size(self): return 65535
@@ -120,3 +121,29 @@ def test_delivery_fence_routes_colliding_listener_mux_channels_without_exposing_
     _kind, _sequence, body = DeliveryFenceCodec.decode(inner.sent[-1][0]) or (-1, -1, b"")
     assert fence._MUX_HDR.unpack(body[:fence._MUX_HDR.size])[0] == 1
     assert inner.sent[-1][1] == 12
+
+
+def test_delivery_fence_peer_disconnect_retires_only_that_listener_peer_ledger():
+    inner = _Inner()
+    fence = DeliveryFenceSession(inner)
+    received = []
+    fence.set_on_app_payload(lambda payload, peer_id=None: received.append((payload, peer_id)))
+    mux_one = fence._MUX_HDR.pack(1, 1, 0, 1, 1) + b"a"
+    mux_two = fence._MUX_HDR.pack(1, 1, 0, 1, 1) + b"b"
+    fence._on_inner_app(DeliveryFenceCodec.encode_data(1, mux_one), peer_id=11)
+    fence._on_inner_app(DeliveryFenceCodec.encode_data(1, mux_two), peer_id=12)
+    fence._on_inner_state(True)
+    fence.send_app(received[0][0])
+    fence.send_app(received[1][0])
+    disconnected = []
+    fence.set_on_peer_disconnect(disconnected.append)
+
+    inner.on_peer_disconnect(11)
+
+    assert disconnected == [11]
+    assert 11 not in fence._next_sequence
+    assert 11 not in fence._pending
+    assert all(peer_id != 11 for peer_id, _chan in fence._peer_mux_to_local)
+    assert 12 in fence._next_sequence
+    assert 12 in fence._pending
+    assert any(peer_id == 12 for peer_id, _chan in fence._peer_mux_to_local)

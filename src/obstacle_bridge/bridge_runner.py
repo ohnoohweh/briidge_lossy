@@ -2969,6 +2969,7 @@ class Runner:
             udp_rows: list = []
             tcp_rows: list = []
             peer_payload_totals: dict[int, dict] = {}
+            peer_owned_channels: dict[int, set[int]] = {}
             if mux is not None:
                 snap = mux.snapshot_connections()
                 udp_rows = list(snap.get("udp", []))
@@ -2978,6 +2979,13 @@ class Runner:
                 if callable(payload_getter):
                     with contextlib.suppress(Exception):
                         peer_payload_totals = dict(payload_getter() or {})
+                ownership_getter = getattr(mux, "snapshot_peer_owned_channels", None)
+                if callable(ownership_getter):
+                    with contextlib.suppress(Exception):
+                        peer_owned_channels = {
+                            int(peer_id): {int(chan) for chan in channels}
+                            for peer_id, channels in dict(ownership_getter() or {}).items()
+                        }
             else:
                 tun_rows = []
             overlay_rows = []
@@ -3050,6 +3058,10 @@ class Runner:
                                 row_decode_errors = int(getattr(ctx.get("peer_proto"), "unidentified_frames", 0) or row_decode_errors)
                     row_metrics = self._session_metrics_snapshot(row_session, fallback=m)
                     mux_chans = set(int(c) for c in (p.get("mux_chans") or []))
+                    # A delivery fence makes lower myUDP listener frames
+                    # opaque, leaving transport-level mux_chans empty.  Use
+                    # the ChannelMux ownership ledger in that case.
+                    mux_chans.update(peer_owned_channels.get(int(p.get("peer_id", 0)), set()))
                     p_rx = 0
                     p_tx = 0
                     udp_open = 0
