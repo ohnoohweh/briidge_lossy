@@ -58,6 +58,18 @@ def test_log_secure_link_override_can_raise_verbosity():
     assert logging.getLogger("secure_link").level == logging.INFO
 
 
+def test_log_channel_mux_also_controls_delivery_fence_diagnostics():
+    debug_cfg = DebugLoggingConfigurator(level_name="DEBUG", console_level_name="CRITICAL")
+    debug_cfg.apply()
+
+    cfg = ConfigAwareCLI(description="test")
+    args = argparse.Namespace(log_channel_mux="WARNING")
+    cfg._apply_per_section_overrides(args)
+
+    assert logging.getLogger("channel_mux").level == logging.WARNING
+    assert logging.getLogger("delivery_fence").level == logging.WARNING
+
+
 def test_log_file_moves_previous_session_to_lastsession_on_start():
     with tempfile.TemporaryDirectory() as tmpdir:
         log_path = Path(tmpdir) / "bridge.log"

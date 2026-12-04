@@ -351,7 +351,6 @@ def test_swift_tun_routing_snapshot_matches_python(swift_admin_web_component_run
     }
     python = _python_tun_routing_payload(connections_snapshot)
     for key in [
-        "admin_web_snapshot",
         "included_routes",
         "excluded_routes",
         "included_routes6",

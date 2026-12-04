@@ -15,7 +15,6 @@ import urllib.request
 from urllib.parse import urlparse
 
 from obstacle_bridge.core import ObstacleBridgeClient
-from obstacle_bridge.crypto_extract import available_crypto_extract
 from obstacle_bridge_ios.app import ObstacleBridgeIOSApp, _default_ios_grouped_config
 
 
@@ -550,7 +549,6 @@ async def run_ws_secure_link_probe(
     config = _ios_ws_secure_link_config(ws_url=ws_url, secure_link_psk=secure_link_psk, report_root=report_root)
     client = ObstacleBridgeClient(config, apply_logging=True)
     last_doc: dict[str, Any] | None = None
-    crypto_status = available_crypto_extract()
     log_file = str(report_root / "ws-secure-link-runtime.log")
     try:
         await client.start()
@@ -567,7 +565,6 @@ async def run_ws_secure_link_probe(
                     "app": "obstacle_bridge_ios_e2e",
                     "probe": "ws-secure-link",
                     "ws_url": ws_url,
-                    "crypto_extract": crypto_status,
                     "runtime_log_file": log_file,
                     "secure_link_mode": "psk",
                     "peer_count": int(match.get("count") or 0),
@@ -589,7 +586,6 @@ async def run_ws_secure_link_probe(
             "app": "obstacle_bridge_ios_e2e",
             "probe": "ws-secure-link",
             "ws_url": ws_url,
-            "crypto_extract": crypto_status,
             "runtime_log_file": log_file,
             "secure_link_mode": "psk",
             "detail": "SecureLink did not authenticate before timeout",
@@ -602,7 +598,6 @@ async def run_ws_secure_link_probe(
             "app": "obstacle_bridge_ios_e2e",
             "probe": "ws-secure-link",
             "ws_url": ws_url,
-            "crypto_extract": crypto_status,
             "runtime_log_file": log_file,
             "secure_link_mode": "psk",
             "detail": f"SecureLink probe failed: {type(exc).__name__}: {exc}",
@@ -642,7 +637,6 @@ async def run_runtime_config(
             "app": "obstacle_bridge_ios_e2e",
             "probe": "runtime-config",
             "hold_sec": float(hold_sec),
-            "crypto_extract": available_crypto_extract(),
             "runtime_log_file": runtime_log_file,
             "started": bool(final_snapshot.get("started")),
             "webadmin_url": _webadmin_url_from_config(runtime_config),
@@ -657,7 +651,6 @@ async def run_runtime_config(
             "app": "obstacle_bridge_ios_e2e",
             "probe": "runtime-config",
             "hold_sec": float(hold_sec),
-            "crypto_extract": available_crypto_extract(),
             "runtime_log_file": runtime_log_file,
             "webadmin_url": _webadmin_url_from_config(runtime_config),
             "config": runtime_config,
@@ -795,7 +788,6 @@ async def run_embedded_webadmin_probe(
         meta_ready = await _wait_for_json(meta_url, timeout_sec=timeout_sec)
         status_ready = await _wait_for_json(status_url, timeout_sec=timeout_sec)
         config_ready = await _wait_for_json(config_url, timeout_sec=timeout_sec)
-        crypto_before = dict(meta_ready.get("crypto_extract") or {})
         build_before = dict(meta_ready.get("build") or {})
 
         uptime_before = int(meta_ready.get("uptime_sec") or 0)
@@ -856,7 +848,6 @@ async def run_embedded_webadmin_probe(
             "saved_secure_link_psk_hidden": str((((config_after_save.get("config") or {}).get("secure_link_psk")) or "")) == "",
             "relaunch_admin_web_name": relaunch_name,
             "config_persisted_after_relaunch": config_persisted,
-            "crypto_extract": crypto_before,
             "build": build_before,
             "runtime_log_file": str(app.LOG_FILE),
             "latency_ms": int((time.perf_counter() - started) * 1000),
@@ -875,7 +866,6 @@ async def run_embedded_webadmin_probe(
             "probe": "embedded-webadmin",
             "config_file": str(app.CONFIG_FILE),
             "runtime_log_file": str(app.LOG_FILE),
-            "crypto_extract": available_crypto_extract(),
             "detail": f"embedded-webadmin failed: {type(exc).__name__}: {exc}",
             "latency_ms": int((time.perf_counter() - started) * 1000),
         }

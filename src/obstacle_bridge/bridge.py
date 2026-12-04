@@ -108,13 +108,12 @@ try:
         ChaCha20Poly1305,
         HKDF,
         PBKDF2HMAC,
-        available_crypto_extract,
         ed25519,
         hashes,
         serialization,
         x25519,
     )
-    _bridge_import_debug("bridge_import_after_crypto_extract", backend=str(available_crypto_extract().get("backend", "")))
+    _bridge_import_debug("bridge_import_after_crypto_extract")
 except Exception:
     hashes = None
     AESGCM = None
@@ -125,8 +124,6 @@ except Exception:
     ed25519 = None
     x25519 = None
 
-    def available_crypto_extract() -> dict:
-        return {"backend": "unavailable"}
     _bridge_import_debug("bridge_import_crypto_extract_failed")
 
 
@@ -280,7 +277,6 @@ def _detect_build_info() -> dict:
 
 
 def _runtime_dependency_status() -> dict:
-    crypto_status = available_crypto_extract()
     packages = {
         "cryptography": {
             "available": bool(hashes and ChaCha20Poly1305 and HKDF),
@@ -300,7 +296,6 @@ def _runtime_dependency_status() -> dict:
         "ok": not missing,
         "missing": missing,
         "packages": packages,
-        "crypto_extract": crypto_status,
         "install_hint": "python3 -m pip install -e .",
     }
 
@@ -330,8 +325,7 @@ def _encrypt_config_secret(value: Any) -> Any:
         return value
     if ChaCha20Poly1305 is None:
         raise RuntimeError(
-            "config secret encryption requires cryptography or the iOS native crypto backend; "
-            f"crypto_extract={available_crypto_extract()!r}"
+            "config secret encryption requires cryptography or the iOS native crypto backend"
         )
     key = _derive_config_secret_key()
     nonce = secrets.token_bytes(12)
@@ -345,8 +339,7 @@ def _decrypt_config_secret(value: Any) -> Any:
         return value
     if ChaCha20Poly1305 is None:
         raise RuntimeError(
-            "config secret decryption requires cryptography or the iOS native crypto backend; "
-            f"crypto_extract={available_crypto_extract()!r}"
+            "config secret decryption requires cryptography or the iOS native crypto backend"
         )
     raw = base64.urlsafe_b64decode(value[len(CONFIG_SECRET_PREFIX):].encode("ascii"))
     if len(raw) < 13:

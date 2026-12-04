@@ -1557,9 +1557,8 @@ class Runner:
         self._loop = asyncio.get_running_loop()
         self.log.debug("[SERVER] Runner start on session id=%x", id(self))
         self.log.info(
-            "[SERVER] ObstacleBridge build=%r crypto_extract=%r",
+            "[SERVER] ObstacleBridge build=%r",
             _detect_build_info(),
-            available_crypto_extract(),
         )
         self._ensure_runtime_events()
         self._start_runtime_metrics_monitor()
@@ -3469,9 +3468,8 @@ class Runner:
             tmp.replace(path)
         except Exception as e:
             logging.getLogger("obstacle_bridge.config").exception(
-                "failed to persist runtime config path=%s crypto_extract=%r build=%r",
+                "failed to persist runtime config path=%s build=%r",
                 cfg_path,
-                available_crypto_extract(),
                 _detect_build_info(),
             )
             return (False, f"failed to persist config to {cfg_path}: {e}")
@@ -4009,6 +4007,11 @@ class ConfigAwareCLI:
         # Example: "log_ws_session" should also control websockets' own logger
         # hierarchy so the admin debug ring doesn't get flooded by frame dumps.
         logger_aliases = {
+            # The delivery fence is the outer data-path wrapper that carries
+            # ChannelMux records through optional compression and SecureLink.
+            # Keep its high-rate ping/pong diagnostics under the existing
+            # ChannelMux component control.
+            "channel_mux": ("delivery_fence",),
             "ws_session": ("websockets", "websockets.client", "websockets.server"),
         }
 

@@ -1643,7 +1643,7 @@ class AdminWebPayloadTests(unittest.TestCase):
         self.assertEqual(payload["runtime_dependencies"]["missing"], [])
         self.assertTrue(payload["runtime_dependencies"]["ok"])
         self.assertEqual(payload["runtime_dependencies"]["install_hint"], "")
-        self.assertNotIn("crypto_extract", payload)
+        self.assertNotIn("crypto_extract", payload["runtime_dependencies"])
         self.assertNotIn("dashboard_enabled", payload)
         self.assertNotIn("milestone", payload)
 

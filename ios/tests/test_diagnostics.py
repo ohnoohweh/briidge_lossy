@@ -24,6 +24,7 @@ def test_update_component_state_and_snapshot_paths(tmp_path) -> None:
     assert snapshot["component_state_files"]["python_runtime"] == str(state_path)
     assert snapshot["component_state_files"]["native_provider"].endswith("ipserver-native-provider-state.json")
     assert snapshot["component_state_files"]["udp_connector"].endswith("ipserver-udp-connector-state.json")
+    assert "crypto_extract" not in snapshot
 
 
 def test_build_diagnostics_use_package_metadata_without_server_runtime() -> None:

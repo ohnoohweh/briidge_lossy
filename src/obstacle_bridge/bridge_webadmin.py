@@ -448,15 +448,10 @@ class AdminWebUI:
                 "updated_monotonic": time.monotonic(),
             }
 
-    def _cached_snapshot_payload(self, topic: str, *, error: str) -> dict:
+    def _cached_snapshot_payload(self, topic: str) -> dict:
         with self._snapshot_cache_lock:
             cached = copy.deepcopy(self._snapshot_cache.get(str(topic), {}))
         payload = cached.get("payload") if isinstance(cached.get("payload"), dict) else {}
-        age_sec = None
-        updated_monotonic = cached.get("updated_monotonic")
-        if updated_monotonic is not None:
-            with contextlib.suppress(Exception):
-                age_sec = max(0.0, time.monotonic() - float(updated_monotonic))
         if not payload:
             payload = {"ok": False}
             if str(topic) == "status":
@@ -467,20 +462,10 @@ class AdminWebUI:
                             "ok": True,
                             "peer_state": "CONNECTED" if bool(sess.is_connected()) else "DISCONNECTED",
                         }
-        payload["admin_web_snapshot"] = {
-            "stale": True,
-            "error": str(error or "runner unavailable"),
-            "age_sec": age_sec,
-        }
         return payload
 
     def _fresh_snapshot_payload(self, topic: str, payload: dict) -> dict:
         out = copy.deepcopy(payload)
-        out["admin_web_snapshot"] = {
-            "stale": False,
-            "error": "",
-            "age_sec": 0.0,
-        }
         self._cache_snapshot(topic, out)
         return out
 
@@ -494,10 +479,10 @@ class AdminWebUI:
         try:
             payload = self._call_runner(timed_builder, timeout=timeout)
         except concurrent.futures.TimeoutError:
-            return self._cached_snapshot_payload(topic, error="runner_loop_timeout")
+            return self._cached_snapshot_payload(topic)
         except Exception as exc:
             self.log.warning("Admin web snapshot topic=%s failed: %r", topic, exc)
-            return self._cached_snapshot_payload(topic, error=type(exc).__name__)
+            return self._cached_snapshot_payload(topic)
         if not isinstance(payload, dict):
             payload = {"ok": False, "error": "invalid snapshot payload"}
         return self._fresh_snapshot_payload(topic, payload)
@@ -1916,10 +1901,9 @@ class AdminWebUI:
             return
         if not ok:
             logging.getLogger("obstacle_bridge.admin_web").error(
-                "configuration update failed error=%s updates_keys=%s crypto_extract=%r build=%r",
+                "configuration update failed error=%s updates_keys=%s build=%r",
                 err,
                 sorted(updates.keys()) if isinstance(updates, dict) else [],
-                available_crypto_extract(),
                 _detect_build_info(),
             )
             await self._send_json(writer, 400, {"ok": False, "error": err})

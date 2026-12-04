@@ -1663,6 +1663,10 @@ Its concurrent Linux Swift/Python catalog cases allocate every overlay,
 service, target, and Admin port from worker-partitioned ranges, preventing
 released ephemeral-port collisions between xdist workers.
 
+Admin metadata is limited to current process, uptime, transport, build, and
+dependency information; it omits retired crypto-extraction and snapshot-cache
+diagnostics.
+
 ### Current coverage snapshot
 Current snapshot from `python3 scripts/report_product_traceability.py`:
 
