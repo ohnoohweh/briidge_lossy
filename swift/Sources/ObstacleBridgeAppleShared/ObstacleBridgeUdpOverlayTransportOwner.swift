@@ -1321,12 +1321,6 @@ final class ObstacleBridgeUdpOverlayTransportOwner: @unchecked Sendable {
         let currentNS = nowNS ?? monotonicNowNS()
         if let status = adapter.secureLinkStatusSnapshot(), status.authenticated {
             secureLinkHandshakePrimed = true
-            let snapshot = adapter.authenticatedBootstrapIfReady()
-            for frame in snapshot.emittedFrames {
-                overlayRuntime.recordSecureLinkBoundaryFrame(direction: "from_securelink")
-                sendOverlayTransportPayload(frame)
-            }
-            return
         }
         if secureLinkHandshakePrimed,
            lastSecureLinkPrimeNS != 0,

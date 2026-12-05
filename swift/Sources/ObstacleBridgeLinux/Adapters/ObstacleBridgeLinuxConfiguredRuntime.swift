@@ -499,13 +499,6 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
         var delivered = try exchangeAdapterFrames(
             try overlayAdapter.handleTransportConnected(sessionID: sessionID, clientNonce: clientNonce).emittedFrames
         )
-        // Use the same Core-owned post-authentication bootstrap as the Apple
-        // UDP owner. A client can authenticate while emitting its proof, so
-        // the protected peer-address request must not depend on a later
-        // inbound record to be scheduled.
-        delivered.append(contentsOf: try exchangeAdapterFrames(
-            overlayAdapter.authenticatedBootstrapIfReady().emittedFrames
-        ))
         if !delivered.isEmpty {
             requestLock.lock()
             for payload in delivered { _ = handshakeDeliveredPayloads.append(payload) }
