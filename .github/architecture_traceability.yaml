@@ -67,6 +67,7 @@ ARC-CMP-001:
     - tests/unit/test_channel_mux_swift_parity.py::test_swift_overlay_stack_compress_above_secure_link_matches_python
     - tests/unit/test_channel_mux_listener_mode.py::test_channelmux_stream_egress_round_robins_one_message_per_source
     - tests/unit/test_channel_mux_listener_mode.py::test_channelmux_inbound_counters_are_independent_per_service_channel
+    - tests/unit/test_channel_mux_listener_mode.py::test_channelmux_tun_delay_drop_does_not_consume_the_next_wire_counter
     - tests/unit/test_channel_mux_listener_mode.py::test_channelmux_rejects_data_without_an_open_and_sender_retires_channel
     - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeChannelMuxEgressSequencerTests.swift::allMuxMessageTypesSharePersistentSourceTurns
     - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeChannelMuxEgressSequencerTests.swift::concurrentEnqueueAndDrainProtectsNativeSetStorage
@@ -86,6 +87,7 @@ ARC-CMP-001:
     - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeOverlayConnectionPolicyTests.swift::projectsAndUpdatesConnectionState
     - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeChannelMuxChannelIDAllocationTests.swift::splitsMaximumMyUDPRecordAtTheChannelMuxWireBoundary
     - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeChannelMuxSessionTests.swift::inboundCountersAreIndependentForInterleavedServices
+    - swift/Tests/ObstacleBridgeLinuxAdapterTests/ObstacleBridgeLinuxOverlayChannelAdapterTests.swift::postMuxDelayDropsTunDataButRetainsCatalogAndOpen
     - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeChannelMuxSessionTests.swift::dataBeforeOpenGetsFeedbackAndFeedbackRetiresSenderChannel
     - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeWebSocketOverlayRuntimeTests.swift::clientLayerAdapterRequestsAndProjectsObservedPublicEndpoint
     - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeWebSocketOverlayRuntimeTests.swift::udpPeerRuntimeEmitsAndDeliversPortableRecordEffects

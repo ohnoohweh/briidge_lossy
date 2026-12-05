@@ -125,7 +125,7 @@ def test_swift_channelmux_and_tun_probe_boundaries_reject_pre_connected_traffic(
     assert "swift_simple_udp_packetflow_dropped_before_overlay_ready" in provider
     assert "func tunConnectivityTestsAllowed() -> Bool" in provider
     assert "static func tunConnectivityTestsAllowed(" in channel_core
-    assert "framesAdmittedBeforeSecureLink(" in channel_core
+    assert "shouldDropTunDataBeforeCounterAllocation(" in channel_core
     assert "tunPostMuxTransportDelayThresholdMS: Double = 5_000.0" in channel_core
 
 

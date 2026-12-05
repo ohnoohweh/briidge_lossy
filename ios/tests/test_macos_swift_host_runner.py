@@ -1648,6 +1648,7 @@ def test_swift_overlay_owners_share_channelmux_tun_core() -> None:
 
     assert "enum ObstacleBridgeOverlayChannelCore" in core
     assert "static func sendLocalTunPacket(" in core
+    assert "shouldDropTunDataBeforeCounterAllocation(" in core
     assert "static func handleInboundTunMuxFrame(" in core
     for owner in [tcp_owner, udp_owner, ws_owner, quic_owner]:
         assert "func handleLifecycleRotationIfDue" in owner
@@ -1681,7 +1682,7 @@ def test_swift_tun_rows_include_throttle_snapshot_like_python() -> None:
     assert 'waitingCount: Int(protocolStats["waiting_count"] as? Int ?? 0)' in udp_owner
     assert 'inflight: Int(protocolStats["inflight"] as? Int ?? 0)' in udp_owner
     assert 'maxInflight: Int(protocolStats["max_inflight"] as? Int ?? 0)' in udp_owner
-    assert "framesAdmittedBeforeSecureLink(" in core
+    assert "shouldDropTunDataBeforeCounterAllocation(" in core
     assert "tunPostMuxTransportDelayThresholdMS: Double = 5_000.0" in core
     assert "guard localTunSendAllowed" not in tun_runtime
 

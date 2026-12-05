@@ -220,27 +220,11 @@ enum ObstacleBridgeOverlayChannelCore {
         return true
     }
 
-    static func framesAdmittedBeforeSecureLink(
-        _ frames: [Data],
+    static func shouldDropTunDataBeforeCounterAllocation(
         transmitDelayEstMS: Double,
         transportDelayThresholdMS: Double = tunPostMuxTransportDelayThresholdMS
-    ) -> (frames: [Data], droppedTunDataFrames: Int) {
-        guard transmitDelayEstMS >= max(0.0, transportDelayThresholdMS) else {
-            return (frames, 0)
-        }
-        var admitted: [Data] = []
-        var dropped = 0
-        for frame in frames {
-            guard let mux = ObstacleBridgeChannelMuxCodec.unpackMux(frame),
-                  mux.proto == .tun,
-                  mux.mtype == .data || mux.mtype == .dataFrag
-            else {
-                admitted.append(frame)
-                continue
-            }
-            dropped += 1
-        }
-        return (admitted, dropped)
+    ) -> Bool {
+        transmitDelayEstMS >= max(0.0, transportDelayThresholdMS)
     }
 
     static func openConfiguredLocalTunIfReady(
@@ -306,6 +290,13 @@ enum ObstacleBridgeOverlayChannelCore {
             return
         }
         let backpressure = backpressure ?? simpleBackpressureSnapshot(bufferedFrames: bufferedFrames)
+        // TUN DATA is deliberately shed at the final ChannelMux boundary
+        // during excessive delay. Decide that before asking the runtime to
+        // build DATA, because frame construction advances its wire counter.
+        let dropTunData = shouldDropTunDataBeforeCounterAllocation(
+            transmitDelayEstMS: backpressure.transmitDelayEstMS,
+            transportDelayThresholdMS: transportDelayThresholdMS
+        )
         let sharedRoute = tunRuntime.planSharedTunOutboundRoute(packet: packet)
         if let sharedRoute {
             guard sharedRoute.routed else {
@@ -338,6 +329,7 @@ enum ObstacleBridgeOverlayChannelCore {
                     backpressure: backpressure,
                     nowNS: nowNS,
                     recordInflow: false,
+                    includeData: !dropTunData,
                     scopeID: scopeID
                 ) else {
                     continue
@@ -360,12 +352,7 @@ enum ObstacleBridgeOverlayChannelCore {
                     ? (startupMuxFramesForNewTunOpen?() ?? [])
                     : []
                 // Keep catalog install and the first TUN OPEN in one ordered batch.
-                let outbound = framesAdmittedBeforeSecureLink(
-                    startupFrames + localSnapshot.frames,
-                    transmitDelayEstMS: backpressure.transmitDelayEstMS,
-                    transportDelayThresholdMS: transportDelayThresholdMS
-                )
-                if outbound.droppedTunDataFrames > 0 {
+                if dropTunData {
                     tunRuntime.recordSharedTunDrop(
                         reason: "transport_delay_post_mux_tun",
                         direction: "local_to_peer",
@@ -380,7 +367,7 @@ enum ObstacleBridgeOverlayChannelCore {
                         tunRuntime: tunRuntime
                     ))
                 }
-                sendMuxFrames(outbound.frames)
+                sendMuxFrames(startupFrames + localSnapshot.frames)
             }
             tunRuntime.recordLocalTunForward(packetBytes: packet.count, nowNS: nowNS, route: sharedRoute)
             tunStats["tx_msgs", default: 0] += 1
@@ -394,7 +381,8 @@ enum ObstacleBridgeOverlayChannelCore {
             overlayConnected: overlayConnected,
             acceptingEnabled: true,
             backpressure: backpressure,
-            nowNS: nowNS
+            nowNS: nowNS,
+            includeData: !dropTunData
         ) else {
             return
         }
@@ -412,12 +400,7 @@ enum ObstacleBridgeOverlayChannelCore {
             ? (startupMuxFramesForNewTunOpen?() ?? [])
             : []
         // Keep catalog install and the first TUN OPEN in one ordered batch.
-        let outbound = framesAdmittedBeforeSecureLink(
-            startupFrames + localSnapshot.frames,
-            transmitDelayEstMS: backpressure.transmitDelayEstMS,
-            transportDelayThresholdMS: transportDelayThresholdMS
-        )
-        if outbound.droppedTunDataFrames > 0 {
+        if dropTunData {
             tunRuntime.recordSharedTunDrop(
                 reason: "transport_delay_post_mux_tun",
                 direction: "local_to_peer",
@@ -430,7 +413,7 @@ enum ObstacleBridgeOverlayChannelCore {
                 tunRuntime: tunRuntime
             ))
         }
-        sendMuxFrames(outbound.frames)
+        sendMuxFrames(startupFrames + localSnapshot.frames)
     }
 
     static func localTunServiceSpec(ifname: String, mtu: Int, svcID: Int = 0, name: String? = nil) -> ObstacleBridgeChannelMuxCodec.ServiceSpec {

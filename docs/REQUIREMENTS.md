@@ -102,6 +102,9 @@ individual service channel/protocol tuple: `OPEN` starts at zero and later
 frames must advance only that service sequence. Interleaved TCP, UDP, and TUN
 services therefore do not create counter gaps for one another; a discontinuity
 is rejected without advancing the affected service.
+Intentional TUN overload shedding shall occur before allocation of a ChannelMux
+DATA or DATA_FRAG counter, so a locally discarded frame cannot create a
+permanent discontinuity at the receiving peer.
 
 Implementation note: a native TCP service read may be 65,535 bytes, while its
 ChannelMux envelope occupies eight further wire bytes. The shared Swift TCP

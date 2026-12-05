@@ -3952,9 +3952,29 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
                 if ChannelMux.MUX_HDR.size + len(payload) > self._session_max_app_payload:
                     self._send_udp_mux_fragments(chan_id, payload)
                     return
-            if proto == ChannelMux.Proto.TUN and mtype == ChannelMux.MType.DATA:
+            if proto == ChannelMux.Proto.TUN and mtype in (ChannelMux.MType.DATA, ChannelMux.MType.DATA_FRAG):
                 payload = bytes(data or b"")
-                if ChannelMux.MUX_HDR.size + len(payload) > self._session_max_app_payload:
+                # TUN overload shedding occurs at the final ChannelMux boundary.
+                # It must precede counter allocation: a locally discarded frame
+                # is never put on the reliable stream, so consuming its counter
+                # would make the next transmitted frame permanently
+                # discontinuous at the peer.
+                effective_peer_id = peer_id if peer_id is not None else self._chan_owner_peer_id.get(int(chan_id))
+                if self._tun_post_mux_transport_delay_exceeded():
+                    self._record_tun_post_mux_drop(
+                        chan_id,
+                        payload,
+                        peer_id=effective_peer_id,
+                    )
+                    self.log.debug(
+                        "[TUN] drop mux data before SecureLink: transmit_delay_est_ms exceeds %.0f",
+                        self._transport_delay_threshold_ms,
+                    )
+                    return
+                if (
+                    mtype == ChannelMux.MType.DATA
+                    and ChannelMux.MUX_HDR.size + len(payload) > self._session_max_app_payload
+                ):
                     self._send_tun_mux_fragments(chan_id, payload, peer_id=peer_id)
                     return
             if data is None:
@@ -4003,21 +4023,6 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
                     "[MUX] drop oversized app message: %d bytes > %d",
                     len(wire),
                     self._session_max_app_payload,
-                )
-                return
-            if (
-                proto == ChannelMux.Proto.TUN
-                and mtype in (ChannelMux.MType.DATA, ChannelMux.MType.DATA_FRAG)
-                and self._tun_post_mux_transport_delay_exceeded()
-            ):
-                self._record_tun_post_mux_drop(
-                    chan_id,
-                    bytes(data),
-                    peer_id=effective_peer_id,
-                )
-                self.log.debug(
-                    "[TUN] drop mux data before SecureLink: transmit_delay_est_ms exceeds %.0f",
-                    self._transport_delay_threshold_ms,
                 )
                 return
             if self._on_local_rx:
