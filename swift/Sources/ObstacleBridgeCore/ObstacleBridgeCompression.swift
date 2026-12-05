@@ -177,7 +177,11 @@ public final class ObstacleBridgeMuxCompressionTelemetry {
 
 public enum ObstacleBridgeMuxCompression {
     public static let compressedFlag: UInt8 = 0x80
-    public static let knownBaseMessageTypes: Set<UInt8> = [0, 1, 2, 3, 4, 5, 6, 7]
+    // SERVICE_REJECT is a regular (although normally very small) ChannelMux
+    // control frame.  Keep the compression codec's protocol vocabulary in
+    // lockstep with ChannelMux so a negotiated policy cannot turn it into an
+    // unknown compressed message type.
+    public static let knownBaseMessageTypes: Set<UInt8> = [0, 1, 2, 3, 4, 5, 6, 7, 8]
 
     public static func protect(_ wire: Data, policy: ObstacleBridgeMuxCompressionPolicy = .init()) throws -> (wire: Data, compressed: Bool, attempted: Bool) {
         guard policy.enabled, let frame = try? ObstacleBridgeChannelMuxFrameCodec.decode(wire),

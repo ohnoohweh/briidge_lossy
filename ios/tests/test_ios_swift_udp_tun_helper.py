@@ -104,6 +104,8 @@ def test_ios_swift_udp_tun_helper_probe_covers_provider_tun_path(tmp_path: Path)
                     return "remote_services_set_v2_chunk"
                 case .openChunk:
                     return "open_chunk"
+                case .serviceReject:
+                    return "service_reject"
                 }
             }
 

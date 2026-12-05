@@ -128,6 +128,33 @@ class _FakeDatagramTransport:
         self.closed = True
 
 
+def test_channelmux_tun_delay_drop_does_not_consume_the_next_wire_counter():
+    """A locally shed TUN frame must not create an unrecoverable peer gap."""
+    loop = asyncio.new_event_loop()
+    session = _FakeSession(connected=True, transmit_delay_est_ms=5_000.0)
+    mux = ChannelMux(session, loop)
+    mux._overlay_transport = "myudp"
+    mux._transport_delay_threshold_ms = 2_000.0
+    try:
+        mux._send_mux(1, ChannelMux.Proto.TUN, ChannelMux.MType.OPEN, b"open")
+        mux._send_mux(1, ChannelMux.Proto.TUN, ChannelMux.MType.DATA, b"shed")
+        session._metrics.transmit_delay_est_ms = 0.0
+        mux._send_mux(1, ChannelMux.Proto.TUN, ChannelMux.MType.DATA, b"delivered")
+
+        assert len(session.sent) == 2
+        first = mux._unpack_mux(session.sent[0])
+        second = mux._unpack_mux(session.sent[1])
+        assert first is not None and second is not None
+        assert first[2] == 0
+        assert second[2] == 1
+        assert bytes(second[4]) == b"delivered"
+        receiver = ChannelMux(_FakeSession(connected=True), loop)
+        assert receiver._admit_inbound_mux_counter(1, ChannelMux.Proto.TUN, 0, ChannelMux.MType.OPEN)
+        assert receiver._admit_inbound_mux_counter(1, ChannelMux.Proto.TUN, 1, ChannelMux.MType.DATA)
+    finally:
+        loop.close()
+
+
 class _FakeBackpressureTransport:
     def __init__(self, write_buffer_size=0):
         self.write_buffer_size = int(write_buffer_size)
@@ -161,6 +188,95 @@ class _CaptureWriter(_FakeBackpressureWriter):
 
     def write(self, payload):
         self.written.append(bytes(payload))
+
+
+def test_channelmux_inbound_counters_are_independent_per_service_channel():
+    """Interleaved TCP/UDP services each begin DATA at counter one."""
+    loop = asyncio.new_event_loop()
+    mux = ChannelMux(_FakeSession(connected=True), loop)
+    received = []
+    try:
+        mux._rx_udp = lambda chan, mtype, body, peer_id=None: received.append(
+            ("udp", chan, mtype, bytes(body), peer_id)
+        )
+        mux._rx_tcp = lambda chan, mtype, body, peer_id=None: received.append(
+            ("tcp", chan, mtype, bytes(body), peer_id)
+        )
+
+        def deliver(chan, proto, counter, mtype, body):
+            return mux._handle_app_payload_from_peer(
+                mux._pack_mux(chan, proto, counter, mtype, body), peer_id=44
+            )
+
+        assert deliver(7, ChannelMux.Proto.UDP, 0, ChannelMux.MType.OPEN, b"udp-open")
+        assert deliver(9, ChannelMux.Proto.TCP, 0, ChannelMux.MType.OPEN, b"tcp-open")
+        assert deliver(7, ChannelMux.Proto.UDP, 1, ChannelMux.MType.DATA, b"udp-one")
+        assert deliver(9, ChannelMux.Proto.TCP, 1, ChannelMux.MType.DATA, b"tcp-one")
+        assert deliver(7, ChannelMux.Proto.UDP, 2, ChannelMux.MType.DATA, b"udp-two")
+
+        # A gap is isolated to the TCP service and must not advance it.
+        assert not deliver(9, ChannelMux.Proto.TCP, 3, ChannelMux.MType.DATA, b"tcp-gap")
+        assert deliver(9, ChannelMux.Proto.TCP, 2, ChannelMux.MType.DATA, b"tcp-two")
+
+        assert received == [
+            ("udp", 7, ChannelMux.MType.OPEN, b"udp-open", 44),
+            ("tcp", 9, ChannelMux.MType.OPEN, b"tcp-open", 44),
+            ("udp", 7, ChannelMux.MType.DATA, b"udp-one", 44),
+            ("tcp", 9, ChannelMux.MType.DATA, b"tcp-one", 44),
+            ("udp", 7, ChannelMux.MType.DATA, b"udp-two", 44),
+            ("tcp", 9, ChannelMux.MType.DATA, b"tcp-two", 44),
+        ]
+    finally:
+        loop.close()
+
+
+def test_channelmux_rejects_data_without_an_open_and_sender_retires_channel():
+    loop = asyncio.new_event_loop()
+    session = _FakeSession(connected=True)
+    mux = ChannelMux(session, loop)
+    try:
+        # The receiver has no admitted UDP OPEN, so DATA cannot enter its
+        # early buffer. It returns a fixed, counter-independent rejection.
+        assert mux._handle_app_payload_from_peer(
+            mux._pack_mux(17, ChannelMux.Proto.UDP, 1, ChannelMux.MType.DATA, b"early"),
+            peer_id=44,
+        )
+        rejected = mux._unpack_mux(session.sent[-1])
+        assert rejected is not None
+        chan, proto, counter, mtype, body = rejected
+        assert (chan, proto, counter, mtype, bytes(body)) == (
+            17, ChannelMux.Proto.UDP, 0, ChannelMux.MType.SERVICE_REJECT,
+            bytes((ChannelMux.MType.DATA, ChannelMux.ServiceRejectReason.NOT_OPEN)),
+        )
+
+        # Once a peer has closed the channel, the same bounded feedback says
+        # CLOSED instead of NOT_OPEN.
+        mux._rx_udp_close(17, peer_id=44)
+        assert mux._handle_app_payload_from_peer(
+            mux._pack_mux(17, ChannelMux.Proto.UDP, 2, ChannelMux.MType.DATA, b"late"),
+            peer_id=44,
+        )
+        rejected = mux._unpack_mux(session.sent[-1])
+        assert rejected is not None
+        assert bytes(rejected[4]) == bytes((ChannelMux.MType.DATA, ChannelMux.ServiceRejectReason.CLOSED))
+
+        # A sender receiving the feedback performs the corrective action: it
+        # retires its local channel instead of continuing to emit invalid DATA.
+        transport = _FakeBackpressureTransport()
+        writer = _FakeBackpressureWriter(transport)
+        mux._tcp_by_chan[33] = (1, writer)
+        mux._tcp_open_key_by_chan[33] = (44, 33, 1, "127.0.0.1", 1, 1, "127.0.0.1", 2)
+        assert mux._handle_app_payload_from_peer(
+            mux._pack_mux(
+                33, ChannelMux.Proto.TCP, 0, ChannelMux.MType.SERVICE_REJECT,
+                bytes((ChannelMux.MType.DATA, ChannelMux.ServiceRejectReason.CLOSED)),
+            ),
+            peer_id=44,
+        )
+        assert 33 not in mux._tcp_by_chan
+        assert transport.closed
+    finally:
+        loop.close()
 
 
 def test_channelmux_tcp_backpressure_is_demand_driven_and_cancelled_on_close():
@@ -1257,7 +1373,7 @@ class ChannelMuxListenerModeTests(unittest.TestCase):
         self.assertEqual(settings.excluded_routes6, ["::1/128"])
         self.assertEqual(settings.dns_servers, ["1.1.1.1"])
         self.assertEqual(settings.mtu, 1600)
-        self.assertEqual(settings.log_TUN_routing, "CRITICAL")
+        self.assertEqual(settings.log_TUN_routing, "WARNING")
         self.assertFalse(settings.enable_tcpmss)
         self.assertFalse(settings.enable_tun_tcpdump)
         self.assertEqual(settings.tun_tcpdump_pcap_path, "")
@@ -3598,8 +3714,9 @@ class ChannelMuxRemoteCatalogTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_per_peer_cleanup_on_disconnect(self):
         svc = ChannelMux.ServiceSpec(1, 'udp', '127.0.0.1', 10001, 'udp', '127.0.0.1', 20001)
+        other_peer_svc = ChannelMux.ServiceSpec(1, 'udp', '127.0.0.1', 10002, 'udp', '127.0.0.1', 20002)
         await self.mux._apply_peer_installed_services([svc], peer_id=11)
-        await self.mux._apply_peer_installed_services([svc], peer_id=22)
+        await self.mux._apply_peer_installed_services([other_peer_svc], peer_id=22)
 
         with patch.object(self.mux, '_stop_listener_for_service_id', new=AsyncMock()) as stop_listener:
             self.mux.on_peer_disconnected(11)
@@ -3607,7 +3724,7 @@ class ChannelMuxRemoteCatalogTests(unittest.IsolatedAsyncioTestCase):
 
         stop_listener.assert_awaited_once_with(('peer', 11, 1), 'udp', spec=svc)
         self.assertNotIn(('peer', 11, 1), self.mux._peer_installed_services)
-        self.assertIn(('peer', 22, 1), self.mux._peer_installed_services)
+        self.assertEqual(self.mux._peer_installed_services[('peer', 22, 1)], other_peer_svc)
 
     async def test_peer_installed_tun_stop_runs_listener_on_stopped_before_close(self):
         svc_key = ('peer', 7, 1)
@@ -3752,6 +3869,9 @@ class ChannelMuxSessionBudgetTests(unittest.TestCase):
         session = _FakeSession()
         mux = ChannelMux(session, asyncio.new_event_loop())
         try:
+            # Model a channel that has already completed its OPEN lifecycle.
+            # DATA_FRAG before OPEN is intentionally rejected.
+            mux._udp_client_transports[11] = _FakeDatagramTransport()
             payload = b"fragmented-udp-datagram"
             datagram_id = 41
             fragment_size = 5
@@ -3771,7 +3891,7 @@ class ChannelMuxSessionBudgetTests(unittest.TestCase):
                     )
                     mux.on_app_payload_from_peer(frame)
 
-                rx_udp_data.assert_called_once_with(11, payload)
+                rx_udp_data.assert_called_once_with(11, payload, peer_id=None)
         finally:
             mux.loop.close()
 

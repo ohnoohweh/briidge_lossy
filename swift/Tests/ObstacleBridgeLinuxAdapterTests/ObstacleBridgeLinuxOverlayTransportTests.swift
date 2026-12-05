@@ -1364,14 +1364,33 @@ final class PythonOverlayPeer {
                 cn=hello[20:52]; sn=bytes(range(32)); psk=b'linux-swift-psk'
                 proof=hmac.new(psk,b'obstaclebridge-securelink-server-proof-v1|'+sid.to_bytes(8,'big')+cn+sn,hashlib.sha256).digest(); send(header(2,sid,0)+sn+b'\\x01'+proof,counter,peer)
                 salt=hashlib.sha256(psk).digest(); info=b'obstaclebridge-securelink-psk-v1|'+sid.to_bytes(8,'big')+cn+sn; material=expand(hmac.new(salt,psk+cn+sn,hashlib.sha256).digest(),info,64); c2s,s2c=material[:32],material[32:]
-                client_proof,counter,peer=recv(3); assert ChaCha20Poly1305(c2s).decrypt(b'\\0'*4+(1).to_bytes(8,'big'),client_proof[20:],client_proof[:20])==b''; ack=header(4,sid,1); send(ack+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+(1).to_bytes(8,'big'),b'',ack),counter,peer)
+                client_proof,counter,peer=recv(4); assert ChaCha20Poly1305(c2s).decrypt(b'\\0'*4+(1).to_bytes(8,'big'),client_proof[20:],client_proof[:20])==b''; ack=header(4,sid,1); send(ack+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+(1).to_bytes(8,'big'),b'',ack),counter,peer)
+                # Peer-address discovery is an authenticated application
+                # record below the delivery fence. Complete it before the
+                # fence PING or test data.
+                address_request,counter,peer=recv(4); address_counter=int.from_bytes(address_request[12:20],'big'); address_plain=ChaCha20Poly1305(c2s).decrypt(b'\\0'*4+address_counter.to_bytes(8,'big'),address_request[20:],address_request[:20]); assert address_plain==b'OBPA\\x02\\x01\\x00'; address_reply=header(4,sid,address_counter); address_body=b'OBPA\\x02\\x02\\x04\\x7f\\x00\\x00\\x01'+(443).to_bytes(2,'big'); send(address_reply+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+address_counter.to_bytes(8,'big'),address_body,address_reply),counter,peer)
                 if MODE_STALE and epoch == 1:
                     send(stale,counter+1,peer)
                     try: s.settimeout(1); s.recvfrom(1452)
                     except OSError: pass
                     continue
-                app,counter,peer=recv(4); plain=ChaCha20Poly1305(c2s).decrypt(b'\\0'*4+(2).to_bytes(8,'big'),app[20:],app[:20]); response=header(4,sid,2); send(response+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+(2).to_bytes(8,'big'),b'python:'+plain,response),counter,peer)
+                app,counter,peer=recv(4); app_counter=int.from_bytes(app[12:20],'big'); plain=ChaCha20Poly1305(c2s).decrypt(b'\\0'*4+app_counter.to_bytes(8,'big'),app[20:],app[:20])
+                # Configured Swift sessions establish delivery-fence readiness
+                # before forwarding application payloads. Reply to that PING,
+                # then unwrap and answer the following fenced DATA record.
+                if plain[:6] == b'OBRT\\x01\\x01':
+                    pong=b'OBRT\\x01\\x02'+bytes(8)+plain[14:22]+bytes(8); response=header(4,sid,app_counter); send(response+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+app_counter.to_bytes(8,'big'),pong,response),counter,peer)
+                    app,counter,peer=recv(4); app_counter=int.from_bytes(app[12:20],'big'); plain=ChaCha20Poly1305(c2s).decrypt(b'\\0'*4+app_counter.to_bytes(8,'big'),app[20:],app[:20]); assert plain[:6] == b'OBRT\\x01\\x00'; response=header(4,sid,app_counter); body=b'OBRT\\x01\\x00'+(1).to_bytes(8,'big')+b'python:'+plain[14:]; send(response+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+app_counter.to_bytes(8,'big'),body,response),counter,peer)
+                else:
+                    response=header(4,sid,app_counter); send(response+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+app_counter.to_bytes(8,'big'),b'python:'+plain,response),counter,peer)
                 stale=response
+            # The final delivery-fence acknowledgement is one-way. Keep the
+            # UDP port bound long enough to consume it, avoiding an ICMP
+            # refusal racing the caller's successful final reply.
+            try:
+                s.settimeout(0.2)
+                while True: s.recvfrom(1452)
+            except OSError: pass
             s.close()
             """
         }
@@ -1381,6 +1400,7 @@ final class PythonOverlayPeer {
             from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
             MODE = "\(mode)"
             PREFIX = \(mode == "myudp-secure-mux" || mode == "myudp-secure-mux-stream" ? "b''" : "b'python:'")
+            RAW_SECURELINK = MODE in ('myudp-securelink-malformed', 'myudp-securelink-replay')
             s=socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(('127.0.0.1',0)); print(s.getsockname()[1], flush=True)
             def recv():
                 while True:
@@ -1400,18 +1420,20 @@ final class PythonOverlayPeer {
             proof=hmac.new(psk,b'obstaclebridge-securelink-server-proof-v1|'+sid.to_bytes(8,'big')+cn+sn,hashlib.sha256).digest(); send(header(2,sid,0)+sn+b'\\x01'+proof,counter,peer)
             salt=hashlib.sha256(psk).digest(); info=b'obstaclebridge-securelink-psk-v1|'+sid.to_bytes(8,'big')+cn+sn; material=expand(hmac.new(salt,psk+cn+sn,hashlib.sha256).digest(),info,64); c2s,s2c=material[:32],material[32:]
             client_proof,counter,peer=recv(); assert ChaCha20Poly1305(c2s).decrypt(b'\\0'*4+(1).to_bytes(8,'big'),client_proof[20:],client_proof[:20])==b''; ack=header(4,sid,1); send(ack+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+(1).to_bytes(8,'big'),b'',ack),counter,peer)
-            # The portable peer-address protocol is lower than SecureLink.
-            # Consume it before any protected application/rekey fixture data.
-            address_request,counter,peer=recv(); assert address_request==b'OBPA\\x02\\x01\\x00'; send(b'OBPA\\x02\\x02\\x04\\x7f\\x00\\x00\\x01'+(443).to_bytes(2,'big'),counter,peer)
+            # Configured runtimes use the protected peer-address bootstrap;
+            # low-level SecureLink rejection probes intentionally do not.
+            if not RAW_SECURELINK:
+                address_request,counter,peer=recv(); address_counter=int.from_bytes(address_request[12:20],'big'); address_plain=ChaCha20Poly1305(c2s).decrypt(b'\\0'*4+address_counter.to_bytes(8,'big'),address_request[20:],address_request[:20]); assert address_plain==b'OBPA\\x02\\x01\\x00'; address_reply=header(4,sid,address_counter); address_body=b'OBPA\\x02\\x02\\x04\\x7f\\x00\\x00\\x01'+(443).to_bytes(2,'big'); send(address_reply+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+address_counter.to_bytes(8,'big'),address_body,address_reply),counter,peer)
+            first_application_counter = 2 if RAW_SECURELINK else 3
             if MODE == 'myudp-securelink-malformed':
-                send(header(4,sid+1,2)+bytes(16),counter+1,peer)
+                send(header(4,sid+1,first_application_counter)+bytes(16),counter+1,peer)
             elif MODE == 'myudp-securelink-replay':
-                first=header(4,sid,2); framed=first+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+(2).to_bytes(8,'big'),b'python-first',first); send(framed,counter+1,peer)
+                first=header(4,sid,first_application_counter); framed=first+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+first_application_counter.to_bytes(8,'big'),b'python-first',first); send(framed,counter+1,peer)
                 try: s.settimeout(1); s.recvfrom(1452)
                 except OSError: pass
                 send(framed,counter+2,peer)
             elif MODE == 'myudp-securelink-rekey':
-                app,counter,peer=recv(); plain=ChaCha20Poly1305(c2s).decrypt(b'\\0'*4+(2).to_bytes(8,'big'),app[20:],app[:20]); response=header(4,sid,2); send(response+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+(2).to_bytes(8,'big'),b'python:'+plain,response),counter,peer)
+                app,counter,peer=recv(); plain=ChaCha20Poly1305(c2s).decrypt(b'\\0'*4+(3).to_bytes(8,'big'),app[20:],app[:20]); response=header(4,sid,3); send(response+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+(3).to_bytes(8,'big'),b'python:'+plain,response),counter,peer)
                 rekey,counter,peer=recv(); assert rekey[:2]==b'\\x01\\x05'; sid=int.from_bytes(rekey[4:12],'big'); cn=rekey[20:52]; sn=bytes(range(31,-1,-1)); proof=hmac.new(psk,b'obstaclebridge-securelink-server-proof-v1|'+sid.to_bytes(8,'big')+cn+sn,hashlib.sha256).digest(); send(header(6,sid,0)+sn+b'\\x01'+proof,counter,peer)
                 salt=hashlib.sha256(psk).digest(); info=b'obstaclebridge-securelink-psk-v1|'+sid.to_bytes(8,'big')+cn+sn; material=expand(hmac.new(salt,psk+cn+sn,hashlib.sha256).digest(),info,64); c2s,s2c=material[:32],material[32:]
                 commit,counter,peer=recv(); expected=hmac.new(psk,b'obstaclebridge-securelink-client-rekey-commit-v1|'+sid.to_bytes(8,'big')+cn+sn,hashlib.sha256).digest(); assert commit[:2]==b'\\x01\\x07' and commit[20:]==expected; send(header(8,sid,0),counter,peer)
@@ -1419,22 +1441,22 @@ final class PythonOverlayPeer {
             elif MODE == 'myudp-securelink-silent':
                 # A quiet peer completes the required delivery-fence probe,
                 # then emits no further traffic while the local timer runs.
-                probe,counter,peer=recv(); plain=ChaCha20Poly1305(c2s).decrypt(bytes(4)+(2).to_bytes(8,'big'),probe[20:],probe[:20]); assert plain[:6] == bytes((79,66,82,84,1,1))
-                pong=b'OBRT'+bytes((1,2))+bytes(8)+plain[14:22]+bytes(8); response=header(4,sid,2); send(response+ChaCha20Poly1305(s2c).encrypt(bytes(4)+(2).to_bytes(8,'big'),pong,response),counter,peer)
+                probe,counter,peer=recv(); plain=ChaCha20Poly1305(c2s).decrypt(bytes(4)+(3).to_bytes(8,'big'),probe[20:],probe[:20]); assert plain[:6] == bytes((79,66,82,84,1,1))
+                pong=b'OBRT'+bytes((1,2))+bytes(8)+plain[14:22]+bytes(8); response=header(4,sid,3); send(response+ChaCha20Poly1305(s2c).encrypt(bytes(4)+(3).to_bytes(8,'big'),pong,response),counter,peer)
                 import time; time.sleep(0.2)
             elif MODE == 'myudp-securelink-close-after-ack':
                 s.close()
             elif MODE == 'myudp-securelink-mux-duplex':
-                first=header(4,sid,2); send(first+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+(2).to_bytes(8,'big'),b'\\0\\x07\\0\\0\\x01\\0\\0\\x05hello',first),3,peer)
+                first=header(4,sid,3); send(first+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+(3).to_bytes(8,'big'),b'\\0\\x07\\0\\0\\x01\\0\\0\\x05hello',first),3,peer)
             elif MODE == 'myudp-securelink-duplex':
                 first_plain=b'\\0\\x07\\0\\0\\x01\\0\\0\\x05hello' if MODE.endswith('mux-duplex') else b'python-first'
-                first=header(4,sid,2); send(first+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+(2).to_bytes(8,'big'),first_plain,first),3,peer)
-                app,counter,peer=recv(); plain=ChaCha20Poly1305(c2s).decrypt(b'\\0'*4+(2).to_bytes(8,'big'),app[20:],app[:20]); response=header(4,sid,3); send(response+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+(3).to_bytes(8,'big'),b'python:'+plain,response),4,peer)
+                first=header(4,sid,3); send(first+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+(3).to_bytes(8,'big'),first_plain,first),3,peer)
+                app,counter,peer=recv(); plain=ChaCha20Poly1305(c2s).decrypt(b'\\0'*4+(3).to_bytes(8,'big'),app[20:],app[:20]); response=header(4,sid,4); send(response+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+(4).to_bytes(8,'big'),b'python:'+plain,response),4,peer)
             elif MODE == 'myudp-secure-mux-stream':
-                app,counter,peer=recv(); plain=ChaCha20Poly1305(c2s).decrypt(b'\\0'*4+(2).to_bytes(8,'big'),app[20:],app[:20]); response=header(4,sid,2); send(response+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+(2).to_bytes(8,'big'),plain,response),counter,peer)
                 app,counter,peer=recv(); plain=ChaCha20Poly1305(c2s).decrypt(b'\\0'*4+(3).to_bytes(8,'big'),app[20:],app[:20]); response=header(4,sid,3); send(response+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+(3).to_bytes(8,'big'),plain,response),counter,peer)
+                app,counter,peer=recv(); plain=ChaCha20Poly1305(c2s).decrypt(b'\\0'*4+(4).to_bytes(8,'big'),app[20:],app[:20]); response=header(4,sid,4); send(response+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+(4).to_bytes(8,'big'),plain,response),counter,peer)
             else:
-                app,counter,peer=recv(); plain=ChaCha20Poly1305(c2s).decrypt(b'\\0'*4+(2).to_bytes(8,'big'),app[20:],app[:20]); response=header(4,sid,2); send(response+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+(2).to_bytes(8,'big'),PREFIX+plain,response),counter,peer)
+                app,counter,peer=recv(); plain=ChaCha20Poly1305(c2s).decrypt(b'\\0'*4+(3).to_bytes(8,'big'),app[20:],app[:20]); response=header(4,sid,3); send(response+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+(3).to_bytes(8,'big'),PREFIX+plain,response),counter,peer)
             if MODE not in ('myudp-securelink-close-after-ack', 'myudp-securelink-silent'):
                 try: s.settimeout(1); s.recvfrom(1452)
                 except OSError: pass
@@ -1523,11 +1545,11 @@ final class PythonOverlayPeer {
                 proof=hmac.new(psk,b'obstaclebridge-securelink-server-proof-v1|'+sid.to_bytes(8,'big')+cn+sn,hashlib.sha256).digest(); write(c,header(2,sid,0)+sn+b'\\x01'+proof)
                 salt=hashlib.sha256(psk).digest(); info=b'obstaclebridge-securelink-psk-v1|'+sid.to_bytes(8,'big')+cn+sn; material=expand(hmac.new(salt,psk+cn+sn,hashlib.sha256).digest(),info,64); c2s,s2c=material[:32],material[32:]
                 client_proof=read(c); assert ChaCha20Poly1305(c2s).decrypt(b'\\0'*4+(1).to_bytes(8,'big'),client_proof[20:],client_proof[:20])==b''; ack=header(4,sid,1); write(c,ack+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+(1).to_bytes(8,'big'),b'',ack))
-                address_request=read(c); assert address_request==b'OBPA\\x02\\x01\\x00'; write(c,b'OBPA\\x02\\x02\\x04\\x7f\\x00\\x00\\x01'+(443).to_bytes(2,'big'))
+                address_request=read(c); address_counter=int.from_bytes(address_request[12:20],'big'); address_plain=ChaCha20Poly1305(c2s).decrypt(b'\\0'*4+address_counter.to_bytes(8,'big'),address_request[20:],address_request[:20]); assert address_plain==b'OBPA\\x02\\x01\\x00'; address_reply=header(4,sid,address_counter); address_body=b'OBPA\\x02\\x02\\x04\\x7f\\x00\\x00\\x01'+(443).to_bytes(2,'big'); write(c,address_reply+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+address_counter.to_bytes(8,'big'),address_body,address_reply))
                 # The outer stream fence establishes authenticated readiness
                 # before this reconnect fixture intentionally becomes silent.
-                probe=read(c); probe_plain=ChaCha20Poly1305(c2s).decrypt(b'\\0'*4+(2).to_bytes(8,'big'),probe[20:],probe[:20]); assert probe_plain[:6]==b'OBRT\\x01\\x01'
-                pong=header(4,sid,2); pong_plain=b'OBRT\\x01\\x02'+b'\\0'*8+probe_plain[14:22]+b'\\0'*8; write(c,pong+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+(2).to_bytes(8,'big'),pong_plain,pong))
+                probe=read(c); probe_plain=ChaCha20Poly1305(c2s).decrypt(b'\\0'*4+(3).to_bytes(8,'big'),probe[20:],probe[:20]); assert probe_plain[:6]==b'OBRT\\x01\\x01'
+                pong=header(4,sid,3); pong_plain=b'OBRT\\x01\\x02'+b'\\0'*8+probe_plain[14:22]+b'\\0'*8; write(c,pong+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+(3).to_bytes(8,'big'),pong_plain,pong))
                 if epoch == 0:
                     stale_header=header(4,sid,2); stale=stale_header+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+(2).to_bytes(8,'big'),b'retired',stale_header)
                 if SILENT and epoch == 0:
@@ -1535,7 +1557,7 @@ final class PythonOverlayPeer {
                     time.sleep(0.08); c.close(); continue
                 if STALE and epoch == 1:
                     write(c,stale); c.close(); continue
-                app=read(c); plain=ChaCha20Poly1305(c2s).decrypt(b'\\0'*4+(3).to_bytes(8,'big'),app[20:],app[:20]); assert plain[:6]==b'OBRT\\x01\\x00'; response=header(4,sid,3); response_plain=b'OBRT\\x01\\x00'+(1).to_bytes(8,'big')+b'python:'+plain[14:]; write(c,response+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+(3).to_bytes(8,'big'),response_plain,response)); c.close()
+                app=read(c); plain=ChaCha20Poly1305(c2s).decrypt(b'\\0'*4+(4).to_bytes(8,'big'),app[20:],app[:20]); assert plain[:6]==b'OBRT\\x01\\x00'; response=header(4,sid,4); response_plain=b'OBRT\\x01\\x00'+(1).to_bytes(8,'big')+b'python:'+plain[14:]; write(c,response+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+(4).to_bytes(8,'big'),response_plain,response)); c.close()
                 stale=response
             s.close()
             """
@@ -1572,6 +1594,7 @@ final class PythonOverlayPeer {
         import base64, hashlib, hmac, socket, struct, zlib
         from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
         MODE = "\(mode)"
+        RAW_SECURELINK = MODE in ('tcp-securelink', 'ws-securelink', 'tcp-securelink-malformed', 'ws-securelink-malformed', 'tcp-securelink-replay', 'ws-securelink-replay')
         s=socket.socket(); s.bind(('127.0.0.1',0)); s.listen(1); print(s.getsockname()[1], flush=True)
         c,_=s.accept()
         def nread(n):
@@ -1635,14 +1658,15 @@ final class PythonOverlayPeer {
             material=expand(hmac.new(salt,psk+cn+sn,hashlib.sha256).digest(),info,64); c2s,s2c=material[:32],material[32:]
             client_proof=read_payload(); assert ChaCha20Poly1305(c2s).decrypt(b'\\0'*4+(1).to_bytes(8,'big'),client_proof[20:],client_proof[:20])==b''
             ack=header(4,sid,1); write_payload(ack+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+(1).to_bytes(8,'big'),b'',ack))
-            # Peer-address discovery crosses the lower transport after the
-            # protected handshake, before the fixture's application controls.
-            address_request=read_payload(); assert address_request==b'OBPA\\x02\\x01\\x00'; write_payload(b'OBPA\\x02\\x02\\x04\\x7f\\x00\\x00\\x01'+(443).to_bytes(2,'big'))
+            # Configured runtimes use the protected peer-address bootstrap;
+            # low-level SecureLink regression probes intentionally do not.
+            if not RAW_SECURELINK:
+                address_request=read_payload(); address_counter=int.from_bytes(address_request[12:20],'big'); address_plain=ChaCha20Poly1305(c2s).decrypt(b'\\0'*4+address_counter.to_bytes(8,'big'),address_request[20:],address_request[:20]); assert address_plain==b'OBPA\\x02\\x01\\x00'; address_reply=header(4,sid,address_counter); address_body=b'OBPA\\x02\\x02\\x04\\x7f\\x00\\x00\\x01'+(443).to_bytes(2,'big'); write_payload(address_reply+ChaCha20Poly1305(s2c).encrypt(b'\\0'*4+address_counter.to_bytes(8,'big'),address_body,address_reply))
             # Stream products now put the delivery fence above both
             # compression and SecureLink.  Keep this reference peer at that
             # same boundary: raw rekey controls remain below the fence, while
             # application records acknowledge the highest delivered sequence.
-            client_counter=2; server_counter=2; delivered_client=0; next_server_sequence=0
+            client_counter=2 if RAW_SECURELINK else 3; server_counter=client_counter; delivered_client=0; next_server_sequence=0
             def send_protected(plain):
                 global server_counter
                 wire_header=header(4,sid,server_counter)
@@ -1676,16 +1700,19 @@ final class PythonOverlayPeer {
                     return plain[14:]
             def send_application(plain):
                 global next_server_sequence
+                if RAW_SECURELINK:
+                    send_protected(plain)
+                    return
                 next_server_sequence+=1
                 send_protected(b'OBRT'+bytes([1,0])+next_server_sequence.to_bytes(8,'big')+plain)
             # A probe is emitted immediately after the protected peer-address
             # exchange.  It establishes the outer RTT/liveness epoch before
             # ChannelMux traffic or operator rekey controls are allowed.
-            accept_fence_probe()
+            if not RAW_SECURELINK: accept_fence_probe()
             if MODE.endswith('malformed'):
-                write_payload(header(4,sid+1,2)+bytes(16))
+                write_payload(header(4,sid+1,server_counter)+bytes(16))
             elif MODE.endswith('replay'):
-                first=header(4,sid,2); framed=first+ChaCha20Poly1305(s2c).encrypt(bytes(4)+(2).to_bytes(8,'big'),b'python-first',first); write_payload(framed); write_payload(framed)
+                first=header(4,sid,server_counter); framed=first+ChaCha20Poly1305(s2c).encrypt(bytes(4)+server_counter.to_bytes(8,'big'),b'python-first',first); write_payload(framed); write_payload(framed)
             elif MODE.endswith('close-after-ack'):
                 c.close(); s.close()
             elif MODE.endswith('duplex'):

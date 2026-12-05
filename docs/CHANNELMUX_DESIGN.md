@@ -273,6 +273,14 @@ The primary mux header is:
 
 That is an 8-byte header encoded as `>HBHBH`.
 
+`counter` is a 16-bit sequence scoped to one authenticated peer and one
+logical service (`chan_id`, `proto`), not to the whole mux connection. `OPEN`
+uses counter `0`; each following `DATA`, `DATA_FRAG`, `CLOSE`, or control-chunk
+frame for that service advances its own sequence modulo 2^16. Receivers reject
+a discontinuity without advancing that service, while independent TCP, UDP,
+and TUN services may all legitimately carry the same next counter value.
+Re-announcing `OPEN(0)` resets that service sequence for the current peer.
+
 Current mux message types:
 
 - `DATA`

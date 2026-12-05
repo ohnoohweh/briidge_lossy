@@ -89,11 +89,13 @@ class PeerAddressProtocolSessionTests(unittest.IsolatedAsyncioTestCase):
         metrics = object()
         inner.get_metrics = lambda: metrics
         inner.get_max_app_payload_size = lambda: 1234
+        inner.get_stream_record_limit = lambda: 1200
         wrapper = PeerAddressProtocolSession(inner, transport_name="myudp", client_mode=True)
 
         self.assertTrue(wrapper.is_connected())
         self.assertIs(wrapper.get_metrics(), metrics)
         self.assertEqual(wrapper.get_max_app_payload_size(), 1234)
+        self.assertEqual(wrapper.get_stream_record_limit(), 1200)
 
     def test_transparent_wrapper_forwards_admin_reconnect(self) -> None:
         inner = _FakeInnerSession(peer_id=0, observed_host="198.51.100.44")

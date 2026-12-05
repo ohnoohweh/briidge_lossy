@@ -2151,10 +2151,11 @@ extension PacketTunnelProvider: ObstacleBridgeAdminAPIStateProvider {
     }
 
     private func adminMetaSnapshotUncached(bridgeSnapshot: [String: Any]? = nil) -> [String: Any] {
+        // OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_ios_strict_concurrency_build_requires_zero_diagnostics
         let bridgeSnapshot = bridgeSnapshot ?? adminBridgeSnapshot()
         let startedAt = adminStartedAt(bridgeSnapshot: bridgeSnapshot)
         let runtimeConfig = adminRuntimeConfigPayload() ?? [:]
-        return ObstacleBridgeAdminSnapshotSupport.metaEnvelope(
+        var metadata = ObstacleBridgeAdminSnapshotSupport.metaEnvelope(
             runtimeOwner: "IPServer Network Extension",
             runtimeMode: runtimeMode,
             adminWebName: ObstacleBridgeRuntimeConfig.stringValue(from: runtimeConfig["admin_web_name"]) ?? "",
@@ -2177,6 +2178,9 @@ extension PacketTunnelProvider: ObstacleBridgeAdminAPIStateProvider {
                 "build": buildSummary(),
             ]
         )
+        metadata.removeValue(forKey: "dashboard_enabled")
+        metadata.removeValue(forKey: "milestone")
+        return metadata
     }
 
     func adminStatusSnapshot() -> [String: Any] {

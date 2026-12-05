@@ -198,6 +198,19 @@ class PeerAddressProtocolSession(ISession):
         getter = getattr(self._inner, "get_max_app_payload_size", None)
         return int(getter() or 65535) if callable(getter) else 65535
 
+    def get_stream_record_limit(self) -> int:
+        """Forward the lower wire-record budget without adding an OBPA cost.
+
+        Peer-address messages use the normal application-record path, but they
+        do not wrap ordinary payloads.  An outer delivery fence must therefore
+        see the lower layer's stream-record limit so it can reserve its own
+        envelope before ChannelMux selects a TCP read size.
+        """
+        getter = getattr(self._inner, "get_stream_record_limit", None)
+        if not callable(getter):
+            getter = getattr(self._inner, "get_max_app_payload_size", None)
+        return int(getter() or 65535) if callable(getter) else 65535
+
     def request_reconnect(self) -> bool:
         requester = getattr(self._inner, "request_reconnect", None)
         if callable(requester):

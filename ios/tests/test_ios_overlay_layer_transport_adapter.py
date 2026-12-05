@@ -102,6 +102,7 @@ def test_ios_overlay_layer_transport_adapter_wraps_compress_then_secure_link(tmp
                                 sessionIDProvider: { 0x0102030405060708 }
                             )
                         ),
+                        peerAddressRuntime: ObstacleBridgePeerAddressProtocolRuntime(clientMode: true),
                         // This probe isolates transform ordering; stream
                         // delivery-fence coverage is exercised separately.
                         deliveryFenceEnabled: false
@@ -116,6 +117,7 @@ def test_ios_overlay_layer_transport_adapter_wraps_compress_then_secure_link(tmp
                                 sessionIDProvider: { 0 }
                             )
                         ),
+                        peerAddressRuntime: ObstacleBridgePeerAddressProtocolRuntime(clientMode: false),
                         deliveryFenceEnabled: false
                     )
 
@@ -134,11 +136,10 @@ def test_ios_overlay_layer_transport_adapter_wraps_compress_then_secure_link(tmp
                         body: Data(repeating: 0x42, count: 192)
                     )
 
-                    let clientQueued = try client.handleOutboundPayload(clientMux)
-                    guard let clientHello = clientQueued.emittedFrames.first else {
+                    let clientStarted = try client.handleTransportConnected()
+                    guard let clientHello = clientStarted.emittedFrames.first else {
                         throw ProbeError.badState("missing client hello")
                     }
-
                     let serverHello = server.handleInboundFrame(clientHello)
                     guard let serverHelloFrame = serverHello.emittedFrames.first else {
                         throw ProbeError.badState("missing server hello")
@@ -154,10 +155,27 @@ def test_ios_overlay_layer_transport_adapter_wraps_compress_then_secure_link(tmp
                         throw ProbeError.badState("missing server handshake acknowledgement")
                     }
                     let clientConfirmed = client.handleInboundFrame(serverHandshakeAck)
-                    let clientDrain = try client.drainOnePendingSecureLinkPayload()
-                    guard let flushedClientDataFrame = clientDrain.emittedFrames.first else {
-                        throw ProbeError.badState("missing flushed client data")
+                    guard let peerAddressRequest = clientConfirmed.emittedFrames.first else {
+                        throw ProbeError.badState("missing protected peer-address request")
                     }
+                    let serverPeerAddressReply = server.handleInboundFrame(
+                        peerAddressRequest,
+                        observedPeerHost: "198.51.100.27",
+                        observedPeerPort: 54321
+                    )
+                    guard let peerAddressReply = serverPeerAddressReply.emittedFrames.first else {
+                        throw ProbeError.badState("missing protected peer-address reply")
+                    }
+                    _ = client.handleInboundFrame(peerAddressReply)
+                    let peerLayer = client.connectionLayersSnapshot(
+                        transport: "myudp",
+                        transportConnected: true
+                    ).first(where: { $0["layer"] as? String == "peer_address_protocol" })
+                    let clientQueued = try client.handleOutboundPayload(clientMux)
+                    guard let flushedClientDataFrame = clientQueued.emittedFrames.first else {
+                        throw ProbeError.badState("missing client data")
+                    }
+                    let clientDrain = try client.drainOnePendingSecureLinkPayload()
                     let serverData = server.handleInboundFrame(flushedClientDataFrame)
                     guard let deliveredClientMux = serverData.deliveredPayloads.first,
                           let unpackedClientMux = ObstacleBridgeChannelMuxCodec.unpackMux(deliveredClientMux)
@@ -194,6 +212,8 @@ def test_ios_overlay_layer_transport_adapter_wraps_compress_then_secure_link(tmp
                         "client_received_proto": unpackedServerMux.proto.rawValue,
                         "client_received_mtype": unpackedServerMux.mtype.rawValue,
                         "client_received_bytes": unpackedServerMux.body.count,
+                        "observed_public_ip": peerLayer?["observed_public_ip"] as? String ?? "",
+                        "observed_public_port": peerLayer?["observed_public_port"] as? Int ?? 0,
                     ]
                     let data = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
                     FileHandle.standardOutput.write(data)
@@ -214,8 +234,8 @@ def test_ios_overlay_layer_transport_adapter_wraps_compress_then_secure_link(tmp
     assert payload == {
         "queued_client_frames": 1,
         "client_auth_frames": 1,
-        "client_confirmed_frames": 0,
-        "client_drain_frames": 1,
+        "client_confirmed_frames": 1,
+        "client_drain_frames": 0,
         "server_auth_frames": 1,
         "client_compress_applied": 1,
         "server_decompress_ok": 1,
@@ -229,6 +249,8 @@ def test_ios_overlay_layer_transport_adapter_wraps_compress_then_secure_link(tmp
         "client_received_proto": 0,
         "client_received_mtype": 0,
         "client_received_bytes": 192,
+        "observed_public_ip": "198.51.100.27",
+        "observed_public_port": 54321,
     }
 
 

@@ -2695,6 +2695,12 @@ class UdpSession(ISession):
             "epoch": 0,
             "connected": connected,
             "app_ready": connected,
+            # Preserve candidate-recovery progress through wrapper layers so
+            # the process watchdog cannot restart between IPv6 and IPv4.
+            "candidate_count": len(self._peer_candidates),
+            "candidate_index": self._peer_candidate_index,
+            "candidate_cycle": self._peer_candidate_cycle,
+            "candidate_restart_cycle_limit": 3,
         }]
 
     def get_connection_lifecycle_snapshot(self) -> dict[str, object]:
@@ -3007,7 +3013,7 @@ class UdpSession(ISession):
             err,
             current,
         )
-        self._rotate_to_next_peer_candidate()
+        self._rotate_to_next_peer_candidate(count_cycle=True)
 
     async def _peer_candidate_fallback_loop(self) -> None:
         try:
@@ -3020,7 +3026,7 @@ class UdpSession(ISession):
                 if remaining_ns > 0:
                     await asyncio.sleep(min(1.0, remaining_ns / 1_000_000_000))
                     continue
-                if not self._rotate_to_next_peer_candidate():
+                if not self._rotate_to_next_peer_candidate(count_cycle=True):
                     return
         except asyncio.CancelledError:
             return

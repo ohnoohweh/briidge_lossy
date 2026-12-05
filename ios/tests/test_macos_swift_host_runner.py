@@ -33,6 +33,12 @@ from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from obstacle_bridge.bridge import AdminWebUI, CONFIG_SECRET_PREFIX, _decrypt_config_secret, _encrypt_config_secret
 from obstacle_bridge.bridge import Runner, build_runtime_args_from_config
+
+
+def test_shared_tcp_owner_recognizes_channelmux_service_reject() -> None:
+    owner = (SHARED_NATIVE_DIR / "ObstacleBridgeChannelMuxTCPTransportOwner.swift").read_text(encoding="utf-8")
+    assert "case .serviceReject:" in owner
+    assert "tcp_service_reject_received" in owner
 from obstacle_bridge.bridge_peer_worker import PeerStackWorker
 from obstacle_bridge.bridge_logging_worker import activate_managed_logging
 from obstacle_bridge.core import ObstacleBridgeClient
@@ -1163,7 +1169,8 @@ def test_macos_packaged_host_runner_bootstraps_native_admin_child_and_exits_on_o
         assert metadata["platform"] == "macos"
         assert metadata["pid"] == process.pid
         assert isinstance(metadata["uptime_sec"], int) and metadata["uptime_sec"] >= 0
-        assert metadata["milestone"] == "C"
+        assert "dashboard_enabled" not in metadata
+        assert "milestone" not in metadata
         assert metadata["build"] == {"version": "native-test"}
 
         def fetch_snapshot(path: str, destination: dict[str, object]) -> None:
@@ -1641,6 +1648,7 @@ def test_swift_overlay_owners_share_channelmux_tun_core() -> None:
 
     assert "enum ObstacleBridgeOverlayChannelCore" in core
     assert "static func sendLocalTunPacket(" in core
+    assert "shouldDropTunDataBeforeCounterAllocation(" in core
     assert "static func handleInboundTunMuxFrame(" in core
     for owner in [tcp_owner, udp_owner, ws_owner, quic_owner]:
         assert "func handleLifecycleRotationIfDue" in owner
@@ -1674,7 +1682,7 @@ def test_swift_tun_rows_include_throttle_snapshot_like_python() -> None:
     assert 'waitingCount: Int(protocolStats["waiting_count"] as? Int ?? 0)' in udp_owner
     assert 'inflight: Int(protocolStats["inflight"] as? Int ?? 0)' in udp_owner
     assert 'maxInflight: Int(protocolStats["max_inflight"] as? Int ?? 0)' in udp_owner
-    assert "framesAdmittedBeforeSecureLink(" in core
+    assert "shouldDropTunDataBeforeCounterAllocation(" in core
     assert "tunPostMuxTransportDelayThresholdMS: Double = 5_000.0" in core
     assert "guard localTunSendAllowed" not in tun_runtime
 

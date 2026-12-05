@@ -13,9 +13,6 @@ import traceback
 from pathlib import Path
 from typing import Any, Mapping
 
-from obstacle_bridge.crypto_extract import available_crypto_extract
-
-
 _HOOKS_INSTALLED = False
 _BUILD_INFO_CACHE: dict[str, Any] | None = None
 DIAGNOSTIC_LOG_MAX_BYTES = 1_048_576
@@ -257,7 +254,7 @@ def install_crash_hooks(documents_root: Path) -> None:
     atexit.register(lambda: log_event(root, "python.atexit"))
     atexit.register(lambda: update_component_state(root, "python-runtime", state="atexit"))
     update_component_state(root, "python-runtime", state="hooks_installed")
-    log_event(root, "python.diagnostics_hooks_installed", crypto_extract=available_crypto_extract())
+    log_event(root, "python.diagnostics_hooks_installed")
 
 
 def snapshot(documents_root: Path, *, max_events: int = 40) -> dict[str, Any]:
@@ -285,5 +282,4 @@ def snapshot(documents_root: Path, *, max_events: int = 40) -> dict[str, Any]:
         },
         "events": events,
         "build": _detect_build_info(),
-        "crypto_extract": available_crypto_extract(),
     }

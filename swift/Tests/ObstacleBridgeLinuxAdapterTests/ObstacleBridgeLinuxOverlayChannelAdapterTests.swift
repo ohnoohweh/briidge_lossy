@@ -101,7 +101,15 @@ struct ObstacleBridgeLinuxOverlayChannelAdapterTests {
 
     @Test func postMuxDelayDropsTunDataButRetainsCatalogAndOpen() throws {
         let events = OverlayEvents()
-        let adapter = makeAdapter(delayMS: 5_000, events: events)
+        var delayMS = 5_000.0
+        let adapter = ObstacleBridgeLinuxOverlayChannelAdapter(
+            interfaceName: "obtun0", mtu: 1500, instanceID: 7, connectionSequence: 3,
+            packetDevice: OverlayPacketDevice(),
+            backpressureSnapshot: { .init(bufferedFrames: 0, transmitDelayEstMS: delayMS) },
+            startupFrames: { [Data([0xca, 0xfe])] },
+            sendMuxFrames: { events.sent.append($0) },
+            diagnosticSink: { event, fields in events.diagnostics.append((event, fields)) }
+        )
         adapter.overlayLifecycleChanged(ready: true)
         adapter.receivedPacketFromDevice(packet())
         let batch = try #require(events.sent.first)
@@ -109,6 +117,12 @@ struct ObstacleBridgeLinuxOverlayChannelAdapterTests {
         let types = batch.dropFirst().compactMap { try? ObstacleBridgeChannelMuxCodec.decode($0).messageType }
         #expect(types == [.open])
         #expect(events.diagnostics.contains { $0.0 == "tun_packet_dropped" && $0.1["reason"] as? String == "transport_delay_post_mux_tun" })
+
+        delayMS = 0
+        adapter.receivedPacketFromDevice(packet())
+        let recoveryBatch = try #require(events.sent.last)
+        let recoveredData = try #require(recoveryBatch.compactMap { try? ObstacleBridgeChannelMuxCodec.decode($0) }.first { $0.messageType == .data })
+        #expect(recoveredData.counter == 1)
     }
 
     @Test func inboundCounterDiscontinuityAndPacketWriteFailureAreReportedOnce() throws {

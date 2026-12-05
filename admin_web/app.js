@@ -3068,7 +3068,10 @@ function renderPeerTable(rows) {
     const compressOutputBytes = Number(compressLayer.compress_output_bytes_total || 0);
     const compressSavingsRatio = compressInputBytes > 0
       ? Math.max(0, Math.min(1, 1.0 - (compressOutputBytes / compressInputBytes)))
-      : null;
+      // Compression is active but has not seen an eligible payload yet.  Report
+      // zero savings instead of an unavailable metric so operators can tell
+      // this healthy idle state from a disabled or missing layer.
+      : (compressEnabled ? 0 : null);
     const compressHasData = (
       Number(compressLayer.compress_attempts_total || 0) > 0
       || Number(compressLayer.compress_applied_total || 0) > 0

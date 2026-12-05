@@ -15,35 +15,6 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 
-CRYPTO_EXTRACT_APIS = {
-    "config_secrets": (
-        "hashes.SHA256",
-        "HKDF",
-        "ChaCha20Poly1305",
-    ),
-    "admin_secret_reveal": (
-        "hashes.SHA256",
-        "PBKDF2HMAC",
-        "AESGCM",
-    ),
-    "secure_link_cert": (
-        "hashes.SHA256",
-        "HKDF",
-        "serialization.load_der_public_key",
-        "serialization.load_pem_public_key",
-        "serialization.load_pem_private_key",
-        "serialization.Encoding.DER",
-        "serialization.PublicFormat.SubjectPublicKeyInfo",
-        "serialization.Encoding.Raw",
-        "serialization.PublicFormat.Raw",
-        "ed25519.Ed25519PublicKey",
-        "ed25519.Ed25519PrivateKey",
-        "x25519.X25519PrivateKey",
-        "x25519.X25519PublicKey",
-    ),
-}
-
-
 try:
     from cryptography.hazmat.primitives import hashes as hashes
     from cryptography.hazmat.primitives import serialization as serialization
@@ -52,7 +23,6 @@ try:
     from cryptography.hazmat.primitives.kdf.hkdf import HKDF as HKDF
     from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC as PBKDF2HMAC
 
-    _BACKEND_NAME = "cryptography"
     _IOS_NATIVE_BACKEND = None
 except Exception:
     @dataclass(frozen=True)
@@ -79,8 +49,6 @@ except Exception:
             return None
 
     _IOS_NATIVE_BACKEND = _load_ios_native_backend()
-    _BACKEND_NAME = "ios-native" if _IOS_NATIVE_BACKEND is not None else "unavailable"
-
     class HKDF:
         def __init__(self, *, algorithm: Any, length: int, salt: Optional[bytes], info: Optional[bytes]) -> None:
             self._algorithm = algorithm
@@ -436,32 +404,4 @@ except Exception:
         x25519 = _X25519Module()
 
 
-def available_crypto_extract() -> dict[str, Any]:
-    native_features = {}
-    native_load_error = ""
-    if _IOS_NATIVE_BACKEND is not None:
-        try:
-            native_features = dict(_IOS_NATIVE_BACKEND.available_features() or {})
-        except Exception:
-            native_features = {}
-    else:
-        try:
-            from .ios_native_crypto import ios_native_crypto_load_error
-
-            native_load_error = str(ios_native_crypto_load_error() or "")
-        except Exception as exc:
-            native_load_error = f"load error unavailable: {type(exc).__name__}: {exc}"
-    return {
-        "backend": _BACKEND_NAME,
-        "hashes": hashes is not None,
-        "hkdf": HKDF is not None,
-        "pbkdf2": PBKDF2HMAC is not None,
-        "aesgcm": AESGCM is not None,
-        "chacha20poly1305": ChaCha20Poly1305 is not None,
-        "serialization": serialization is not None,
-        "ed25519": ed25519 is not None,
-        "x25519": x25519 is not None,
-        "ios_native_features": native_features,
-        "ios_native_load_error": native_load_error,
-        "api_groups": dict(CRYPTO_EXTRACT_APIS),
-    }
+# This module exports only the operational cryptographic primitives above.

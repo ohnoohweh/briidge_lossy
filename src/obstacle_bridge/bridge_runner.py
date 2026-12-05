@@ -1557,9 +1557,8 @@ class Runner:
         self._loop = asyncio.get_running_loop()
         self.log.debug("[SERVER] Runner start on session id=%x", id(self))
         self.log.info(
-            "[SERVER] ObstacleBridge build=%r crypto_extract=%r",
+            "[SERVER] ObstacleBridge build=%r",
             _detect_build_info(),
-            available_crypto_extract(),
         )
         self._ensure_runtime_events()
         self._start_runtime_metrics_monitor()
@@ -2970,6 +2969,7 @@ class Runner:
             udp_rows: list = []
             tcp_rows: list = []
             peer_payload_totals: dict[int, dict] = {}
+            peer_owned_channels: dict[int, set[int]] = {}
             if mux is not None:
                 snap = mux.snapshot_connections()
                 udp_rows = list(snap.get("udp", []))
@@ -2979,6 +2979,13 @@ class Runner:
                 if callable(payload_getter):
                     with contextlib.suppress(Exception):
                         peer_payload_totals = dict(payload_getter() or {})
+                ownership_getter = getattr(mux, "snapshot_peer_owned_channels", None)
+                if callable(ownership_getter):
+                    with contextlib.suppress(Exception):
+                        peer_owned_channels = {
+                            int(peer_id): {int(chan) for chan in channels}
+                            for peer_id, channels in dict(ownership_getter() or {}).items()
+                        }
             else:
                 tun_rows = []
             overlay_rows = []
@@ -3051,6 +3058,10 @@ class Runner:
                                 row_decode_errors = int(getattr(ctx.get("peer_proto"), "unidentified_frames", 0) or row_decode_errors)
                     row_metrics = self._session_metrics_snapshot(row_session, fallback=m)
                     mux_chans = set(int(c) for c in (p.get("mux_chans") or []))
+                    # A delivery fence makes lower myUDP listener frames
+                    # opaque, leaving transport-level mux_chans empty.  Use
+                    # the ChannelMux ownership ledger in that case.
+                    mux_chans.update(peer_owned_channels.get(int(p.get("peer_id", 0)), set()))
                     p_rx = 0
                     p_tx = 0
                     udp_open = 0
@@ -3469,9 +3480,8 @@ class Runner:
             tmp.replace(path)
         except Exception as e:
             logging.getLogger("obstacle_bridge.config").exception(
-                "failed to persist runtime config path=%s crypto_extract=%r build=%r",
+                "failed to persist runtime config path=%s build=%r",
                 cfg_path,
-                available_crypto_extract(),
                 _detect_build_info(),
             )
             return (False, f"failed to persist config to {cfg_path}: {e}")
@@ -3601,6 +3611,14 @@ class Runner:
                 if sess.is_connected():
                     continue
 
+                # myUDP candidate rotation is intentionally independent from
+                # the ChannelMux lifecycle callback. Do not race its current
+                # IPv6/IPv4 (or configured-host) attempt with this process
+                # watchdog; restart only once its bounded candidate cycles
+                # have been exhausted.
+                if self._myudp_candidate_recovery_pending(sess):
+                    continue
+
                 secure_link_status = {}
                 get_secure_link_status = getattr(sess, "get_secure_link_status_snapshot", None)
                 if callable(get_secure_link_status):
@@ -3637,6 +3655,28 @@ class Runner:
             return
         except Exception as e:
             self.log.exception("[RUNNER] client restart watchdog failed: %r", e)
+
+    @staticmethod
+    def _myudp_candidate_recovery_pending(sess: ISession) -> bool:
+        getter = getattr(sess, "get_connection_layers_snapshot", None)
+        if not callable(getter):
+            return False
+        try:
+            layers = list(getter() or [])
+        except Exception:
+            return False
+        for layer in layers:
+            if not isinstance(layer, dict) or str(layer.get("transport") or "").lower() != "myudp":
+                continue
+            try:
+                candidate_count = int(layer.get("candidate_count", 0) or 0)
+                candidate_cycle = int(layer.get("candidate_cycle", 0) or 0)
+                cycle_limit = int(layer.get("candidate_restart_cycle_limit", 3) or 3)
+            except (TypeError, ValueError):
+                continue
+            if candidate_count > 1 and candidate_cycle < max(1, cycle_limit):
+                return True
+        return False
 
     # ---------- Runner-scoped CLI registrar ----------
     @staticmethod
@@ -3791,9 +3831,13 @@ class Runner:
                 session = WebSocketSession.from_args(session_args)
             else:
                 session = UdpSession.from_args(session_args)
-            wrapped = Runner._wrap_peer_address_protocol(session_args, choice, session)
-            wrapped = Runner._maybe_wrap_secure_link(session_args, choice, wrapped)
+            # Peer-address control is a decoded application record: place it
+            # outside SecureLink (and compression) so client discovery waits
+            # for authenticated transport state and both directions traverse
+            # the protected frame counters before the delivery fence.
+            wrapped = Runner._maybe_wrap_secure_link(session_args, choice, session)
             wrapped = Runner._maybe_wrap_compress_layer(session_args, choice, wrapped)
+            wrapped = Runner._wrap_peer_address_protocol(session_args, choice, wrapped)
             wrapped = Runner._wrap_delivery_fence(choice, wrapped)
             out.append((choice, wrapped))
         return out
@@ -4009,6 +4053,11 @@ class ConfigAwareCLI:
         # Example: "log_ws_session" should also control websockets' own logger
         # hierarchy so the admin debug ring doesn't get flooded by frame dumps.
         logger_aliases = {
+            # The delivery fence is the outer data-path wrapper that carries
+            # ChannelMux records through optional compression and SecureLink.
+            # Keep its high-rate ping/pong diagnostics under the existing
+            # ChannelMux component control.
+            "channel_mux": ("delivery_fence",),
             "ws_session": ("websockets", "websockets.client", "websockets.server"),
         }
 
@@ -4054,6 +4103,12 @@ class ConfigAwareCLI:
             value = getattr(args, key, "WARNING")
             normalized = str(value).strip().upper() if isinstance(value, str) else ""
             setattr(args, key, normalized if normalized in allowed else "WARNING")
+        # Older generated configuration could place a component level such as
+        # "CRITICAL" in these endpoint fields.  A level is never a valid
+        # host:port target, so retain the documented inactive-sink behavior.
+        for key in ("log_udp_target", "log_admin_udp_target"):
+            if hasattr(args, key):
+                setattr(args, key, DebugLoggingConfigurator.normalize_udp_log_target(getattr(args, key)))
 
 
     def _log_registered_loggers(self)  -> None:

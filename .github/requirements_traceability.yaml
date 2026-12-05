@@ -72,7 +72,7 @@ REQ-OVL-003:
   integration_tests:
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_basic
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_python_peer_linux_swift_secure_link_psk_round_trip
-    # Includes bounded listener-service recovery after Python peer replacement.
+    # Includes protected peer-address endpoint handoff and bounded listener-service recovery after Python peer replacement.
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_linux_swift_listener_python_runtime_service_round_trip
   unit_tests:
     - tests/unit/test_runner_overlay_transports.py::test_build_sessions_from_overlay_uses_per_transport_ports
@@ -577,6 +577,7 @@ REQ-AUT-019:
     - tests/unit/test_runner_overlay_transports.py::test_request_secure_link_reload_targets_matching_peer_id_only
     - tests/unit/test_runner_overlay_transports.py::test_request_secure_link_reload_rejects_unknown_peer_id
 REQ-AUT-020:
+  # The peer-panel source gate covers the enabled-idle 0.0%-savings display.
   integration_tests:
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_tcp_secure_link_psk_happy_path
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_tcp_secure_link_psk_compress_layer_disabled
@@ -592,7 +593,7 @@ REQ-AUT-020:
     - tests/unit/test_runner_overlay_transports.py::test_build_sessions_from_overlay_wraps_supported_transports_with_compress_layer
     - tests/unit/test_runner_overlay_transports.py::test_build_sessions_from_overlay_enables_compress_layer_by_default
     - tests/unit/test_runner_overlay_transports.py::test_build_sessions_from_overlay_keeps_passive_compress_decoder_on_listener
-    - tests/unit/test_runner_overlay_transports.py::test_build_sessions_from_overlay_wraps_compress_layer_above_secure_link
+    - tests/unit/test_runner_overlay_transports.py::test_build_sessions_from_overlay_wraps_peer_address_above_compress_and_secure_link
     - ios/tests/test_ios_overlay_layer_transport_adapter.py::test_ios_overlay_layer_transport_adapter_wraps_compress_then_secure_link
     - tests/unit/test_channel_mux_swift_parity.py::test_swift_overlay_stack_default_compress_client_matches_python
     - swift/Tests/ObstacleBridgeLinuxAdapterTests/ObstacleBridgeLinuxOverlayTransportTests.swift::compressionSnapshotCountsCompressedUncompressedAndRejectedFrames
@@ -884,7 +885,8 @@ REQ-LIFE-002:
   # The reconnect integration coverage includes bounded wait handling for
   # expected self-restart relaunches during reconnect validation; Linux native
   # restart intent is actor-owned before the shutdown signal is raised. Native
-  # lifecycle tests cover clean-stop persistence and myUDP deadline recovery.
+  # lifecycle tests cover clean-stop persistence, myUDP deadline recovery, and
+  # server-side service ownership after a recovered peer changes UDP source.
   integration_tests:
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_reconnect
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_myudp_secure_link_psk_transport_outage_with_live_tcp_backlog_reauthenticates_cleanly
@@ -945,6 +947,8 @@ REQ-LIFE-003:
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_python_runtime_linux_swift_service_round_trip
   unit_tests:
     - tests/integration/test_overlay_e2e.py::test_linux_swift_myudp_reference_peer_uses_delivery_fence
+    - tests/unit/test_delivery_fence_codec.py::test_delivery_fence_peer_disconnect_retires_only_that_listener_peer_ledger
+    - tests/unit/test_connection_snapshots.py::test_listener_peer_uses_mux_ownership_when_fence_hides_transport_channels
     - tests/unit/test_requirements_unit_gaps.py::test_myudp_bidirectional_sessions_deliver_independent_payloads
     - tests/unit/test_delivery_fence_codec.py::test_delivery_fence_replays_only_unconfirmed_plaintext_after_reconnect
     - tests/unit/test_delivery_fence_codec.py::test_delivery_fence_reserves_its_envelope_from_the_stream_record_limit
@@ -1395,14 +1399,20 @@ REQ-LST-006:
     - tests/unit/test_ws_multi_peer.py::test_server_closes_peer_that_never_establishes_rtt_liveness
 
 REQ-MUX-001:
+  # SERVICE_REJECT lifecycle violations are covered by the focused Python and
+  # Core Swift session tests listed below; issuance is intentionally WARNING-level.
   integration_tests:
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_concurrent_tcp_channels
+    - tests/integration/test_overlay_e2e.py::test_overlay_e2e_linux_native_python_myudp_window_pressure
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_tcp_overlay_shares_throttled_downstream_bandwidth
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_server_restart_closes_tcp_preserves_udp
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_listener_myudp_two_clients_server_restart_reoffers_remote_tcp
     - tests/integration/test_ios_e2e.py::test_ios_extension_shim_swift_udp_tcp_service_reaches_python_peer_for_ws_and_quic
   unit_tests:
     - tests/unit/test_channel_mux_listener_mode.py::test_channelmux_stream_egress_round_robins_one_message_per_source
+    - tests/unit/test_channel_mux_listener_mode.py::test_channelmux_inbound_counters_are_independent_per_service_channel
+    - tests/unit/test_channel_mux_listener_mode.py::test_channelmux_tun_delay_drop_does_not_consume_the_next_wire_counter
+    - tests/unit/test_channel_mux_listener_mode.py::test_channelmux_rejects_data_without_an_open_and_sender_retires_channel
     - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeChannelMuxEgressSequencerTests.swift::allMuxMessageTypesSharePersistentSourceTurns
     - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeChannelMuxEgressSequencerTests.swift::frameSourceDoesNotDependOnMessageType
     - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeChannelMuxEgressSequencerTests.swift::concurrentEnqueueAndDrainProtectsNativeSetStorage
@@ -1423,6 +1433,11 @@ REQ-MUX-001:
     - swift/Tests/ObstacleBridgeLinuxAdapterTests/ObstacleBridgeLinuxOverlayTransportTests.swift::myudpSecureLinkCarriesChannelMuxFrameAgainstPythonPeer
     - swift/Tests/ObstacleBridgeLinuxAdapterTests/ObstacleBridgeLinuxServiceSocketOwnerTests.swift::tcpListenerPublishesOpenAndDataFrames
     - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeChannelMuxChannelIDAllocationTests.swift::partitionsPeerAndListenerIDsAcrossIndependentOwners
+    - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeChannelMuxSessionTests.swift::inboundCountersAreIndependentForInterleavedServices
+    - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeOverlayConnectionPolicyTests.swift::delayedTunDropDoesNotConsumeTheRecoveredDataCounter
+    - swift/Tests/ObstacleBridgeLinuxAdapterTests/ObstacleBridgeLinuxOverlayChannelAdapterTests.swift::postMuxDelayDropsTunDataButRetainsCatalogAndOpen
+    - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeChannelMuxSessionTests.swift::dataBeforeOpenGetsFeedbackAndFeedbackRetiresSenderChannel
+    - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeChannelMuxSessionTests.swift::serviceRejectIsKnownToTheCompressionVocabulary
     - tests/unit/test_peer_resolution.py::test_mux_tcp_read_and_send_timeouts_default_to_disabled
     - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeRuntimeConfigPolicyTests.swift::disablesMuxTCPReadAndSendTimeoutsByDefault
 
@@ -1801,7 +1816,8 @@ REQ-ADM-001:
   # lane runs ObstacleBridgeLinuxTunHelperAdapterTests, including host-local
   # authenticated-owner-loss helper qualification.
   # UDP logging targets remain direct host:port configuration values rather
-  # than being coerced into the adjacent logger-level selector vocabulary.
+  # than being coerced into the adjacent logger-level selector vocabulary;
+  # historic logger-level placeholders normalize to an inactive sink.
   # The remaining desktop logging-worker work is sequenced in macOS-only and
   # Linux-only packages. Their final comparison consumes the same bounded,
   # redacted contract and host-local evidence; it never requires a foreign
@@ -1841,7 +1857,7 @@ REQ-ADM-001:
   # while native-supervisor collector builds use the codec, private logging and all privileged helpers bound unauthenticated initial admission and reject token-HELLO renegotiation; Python and macOS/Linux-native helpers negotiate HELLO/READY capabilities and carry generation-fenced OBIP request/response/event/data frames; the packaged macOS helper completes a Python-client snapshot exchange and exits after authenticated owner loss. The shared Swift decoder rejects duplicate object members, including escaped-key aliases. Python and shared Swift helper controls normalize nonempty operations to at most 64 characters; Python rejects non-finite/non-object JSON while Swift rejects boolean/fractional versions; the Python Admin worker also exchanges a capability hello with generation-
   # fenced frames too; the required Linux Swift integration lane runs the matching authenticated-owner-loss helper case. A shared native Admin bootstrap accepts only verified inherited Unix-stream control/lifetime and record-only log descriptors, exchanges Admin HELLO/READY, makes one deadline-limited correlated bootstrap-status parent RPC, fails closed when its reply is withheld, and exits on owner loss; the Python supervisor services that call before awaiting readiness. Packaged macOS and required Linux Swift socketpair tests cover the complete native Admin contract, while Linux CI also runs the shared stale-reply retirement probe in its host-local lifecycle matrix. This satisfies the common transport and supervision contract; later packages retain component-specific ownership and observability work.
   # The macOS child reports its bound status port and serves authenticated
-  # browser assets plus bounded standard process/uptime/transport/dashboard metadata,
+  # browser assets plus bounded standard process/uptime/transport metadata without crypto-extraction or snapshot-cache diagnostics,
   # status/config-schema/log/connection/peer
   # reads plus a legacy live-topic fallback and query-scoped version-13 WebSocket
   # with Python-default status/connection/peer/meta snapshots and bounded TUN on request,
@@ -1966,6 +1982,7 @@ REQ-ADM-001:
     - tests/unit/test_debug_logging_aliases.py::test_log_file_moves_previous_session_to_lastsession_on_start
     - tests/unit/test_debug_logging_aliases.py::test_udp_receiver_serves_bounded_admin_log_query
     - tests/unit/test_debug_logging_aliases.py::test_udp_log_query_ignores_a_stale_reply_before_its_matching_reply
+    - tests/unit/test_debug_logging_aliases.py::test_legacy_udp_log_level_placeholder_disables_the_sink_without_stderr
     - tests/unit/test_native_log_collector.py::test_native_collector_accepts_python_records_and_queries
     - tests/unit/test_native_log_collector.py::test_native_collector_refuses_non_loopback_bind
     - tests/unit/test_native_log_supervisor.py::test_swift_host_logging_records_queries_and_restarts
@@ -2122,6 +2139,7 @@ REQ-ADM-006:
     - tests/unit/test_peer_address_protocol.py::test_server_normalizes_ipv4_mapped_ipv6_to_ipv4
     - tests/unit/test_peer_address_protocol.py::test_transparent_wrapper_delegates_required_session_methods
     - ios/tests/test_ios_peer_address_protocol.py::test_ios_peer_address_protocol_reflects_ipv4_and_ipv6_without_delivering_control
+    - swift/Tests/ObstacleBridgeLinuxAdapterTests/ObstacleBridgeLinuxLiveRuntimeTests.swift::myudpForegroundOwnerRetainsDistinctAuthenticatedPeerProjections
     - tests/unit/test_admin_web_payloads.py::test_status_frontend_renders_transmit_delay_next_to_rtt
     - tests/unit/test_admin_web_payloads.py::test_live_connections_tab_subscribes_to_connection_updates
     - tests/unit/test_connection_snapshots.py::test_listener_peer_snapshot_uses_child_myudp_session_stats

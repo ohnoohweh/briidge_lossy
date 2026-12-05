@@ -19,6 +19,7 @@ from obstacle_bridge.bridge import BaseFrameV2, ControlPacket, MyUDP2Session, My
 from obstacle_bridge.bridge import Runner, TcpStreamSession, UdpSession, QuicSession, WebSocketSession, SecureLinkPskSession
 from obstacle_bridge.bridge_compression import CompressLayerSession
 from obstacle_bridge.bridge_delivery_fence import DeliveryFenceSession
+from obstacle_bridge.bridge_peer_address import PeerAddressProtocolSession
 import obstacle_bridge.bridge_transport_udp as myudp
 from tests.unit import test_ws_payload_mode as ws_test_fixtures
 
@@ -421,6 +422,10 @@ def _overlay_chain_labels(session, secure_link_mode: str, transport: str) -> lis
     while True:
         if isinstance(current, DeliveryFenceSession):
             labels.append("delivery_fence")
+            current = current._inner
+            continue
+        if isinstance(current, PeerAddressProtocolSession):
+            labels.append("peer_address_protocol")
             current = current._inner
             continue
         if isinstance(current, CompressLayerSession):

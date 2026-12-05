@@ -102,7 +102,13 @@ public final class ObstacleBridgeLinuxTCPPSKListener {
             }
         })
         handedOff = true
-        return ObstacleBridgeLinuxConfiguredSession(lowerSession: raw, secureLink: nil, secureLinkServer: server, transport: transport)
+        return ObstacleBridgeLinuxConfiguredSession(
+            lowerSession: raw,
+            secureLink: nil,
+            secureLinkServer: server,
+            transport: transport,
+            observedPeerEndpoint: (host: "127.0.0.1", port: peerPort)
+        )
     }
 
     public func close() { if descriptor >= 0 { _ = Glibc.close(descriptor); descriptor = -1 } }

@@ -505,6 +505,16 @@ class ChannelMuxSnapshotTests(unittest.TestCase):
         self.assertEqual(totals[7]["tx_bytes"], 456)
         self.assertNotIn((201, ChannelMux.Proto.TCP), self.mux._chan_stats)
 
+    def test_live_channel_ownership_is_exposed_by_peer(self):
+        self.mux._chan_owner_peer_id[201] = 7
+        self.mux._chan_owner_peer_id[203] = 7
+        self.mux._chan_owner_peer_id[205] = 9
+
+        self.assertEqual(
+            self.mux.snapshot_peer_owned_channels(),
+            {7: {201, 203}, 9: {205}},
+        )
+
 
 class _PeerSession:
     def __init__(self):
@@ -619,6 +629,9 @@ class _MuxWithArchivedPeerTotals:
             }
         }
 
+    def snapshot_peer_owned_channels(self):
+        return {7: {101}}
+
 
 class RunnerPeerSnapshotTests(unittest.TestCase):
     def test_myudp_stats_expose_stream_batch_budget_and_diagnostics(self):
@@ -685,6 +698,27 @@ class RunnerPeerSnapshotTests(unittest.TestCase):
         out = runner.get_peer_connections_snapshot()
         peer = out["peers"][0]
 
+        self.assertEqual(peer["open_connections"]["tcp"], 1)
+        self.assertEqual(peer["traffic"]["rx_bytes"], 310)
+        self.assertEqual(peer["traffic"]["tx_bytes"], 420)
+
+    def test_listener_peer_uses_mux_ownership_when_fence_hides_transport_channels(self):
+        class _FencedListenerSession:
+            def is_connected(self):
+                return True
+
+            def get_overlay_peers_snapshot(self):
+                return [
+                    {"peer_id": -1, "connected": False, "listening": True, "mux_chans": []},
+                    {"peer_id": 7, "connected": True, "state": "connected", "mux_chans": []},
+                ]
+
+        runner = Runner(argparse.Namespace(no_dashboard=True, overlay_transport="myudp"))
+        runner._sessions = [_FencedListenerSession()]
+        runner._muxes = [_MuxWithArchivedPeerTotals()]
+        runner._session_labels = ["myudp"]
+
+        peer = next(row for row in runner.get_peer_connections_snapshot()["peers"] if row["id"] == "0:7")
         self.assertEqual(peer["open_connections"]["tcp"], 1)
         self.assertEqual(peer["traffic"]["rx_bytes"], 310)
         self.assertEqual(peer["traffic"]["tx_bytes"], 420)

@@ -78,6 +78,12 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
     private let secureLink: ObstacleBridgeSecureLinkPSKClient?
     private let overlayAdapter: ObstacleBridgeOverlayLayerTransportAdapter?
     private let secureLinkServer: ObstacleBridgeSecureLinkPSKServer?
+    // OBSTACLEBRIDGE-CONCURRENCY: serial; test=myudpForegroundOwnerRetainsDistinctAuthenticatedPeerProjections
+    /// A listener receives peer-address controls after SecureLink decrypts
+    /// them. Keeping this Core runtime here prevents ciphertext from being
+    /// mistaken for a lower-transport control record.
+    private let peerAddressRuntime: ObstacleBridgePeerAddressProtocolRuntime?
+    private let observedPeerEndpoint: (host: String, port: Int)?
     // OBSTACLEBRIDGE-CONCURRENCY: serial; test=ObstacleBridgeLinuxRuntimeConfigurationTests
     /// Stream listeners complete their server-side SecureLink handshake before
     /// handing the session to this owner. They still need the same outer
@@ -116,13 +122,15 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
     public var onDebugDiagnostic: ((String, [String: String]) -> Void)?
     private(set) public var snapshot: ObstacleBridgeLinuxOverlaySnapshot
 
-    init(lower: ObstacleBridgeLinuxOverlayTransportClient, lowerSession: ObstacleBridgeLinuxOverlayTransportSession, secureLink: ObstacleBridgeSecureLinkPSKClient?, secureLinkServer: ObstacleBridgeSecureLinkPSKServer? = nil, transport: ObstacleBridgeLinuxTransport) {
+    init(lower: ObstacleBridgeLinuxOverlayTransportClient, lowerSession: ObstacleBridgeLinuxOverlayTransportSession, secureLink: ObstacleBridgeSecureLinkPSKClient?, secureLinkServer: ObstacleBridgeSecureLinkPSKServer? = nil, transport: ObstacleBridgeLinuxTransport, observedPeerEndpoint: (host: String, port: Int)? = nil) {
         self.lower = lower
         self.transport = transport
         self.lowerSession = lowerSession
         self.secureLink = secureLink
         self.overlayAdapter = nil
         self.secureLinkServer = secureLinkServer
+        self.peerAddressRuntime = observedPeerEndpoint == nil ? nil : .init(clientMode: false)
+        self.observedPeerEndpoint = observedPeerEndpoint
         // OBSTACLEBRIDGE-CONCURRENCY: serial; test=myudpForegroundOwnerRetainsDistinctAuthenticatedPeerProjections
         self.deliveryFence = secureLinkServer != nil ? .init() : nil
         self.snapshot = .init(transport: transport.rawValue, state: "connected", attempts: 1, failureReason: nil)
@@ -131,13 +139,15 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
         }
     }
 
-    init(lowerSession: ObstacleBridgeLinuxOverlayTransportSession, secureLink: ObstacleBridgeSecureLinkPSKClient?, secureLinkServer: ObstacleBridgeSecureLinkPSKServer? = nil, transport: ObstacleBridgeLinuxTransport) {
+    init(lowerSession: ObstacleBridgeLinuxOverlayTransportSession, secureLink: ObstacleBridgeSecureLinkPSKClient?, secureLinkServer: ObstacleBridgeSecureLinkPSKServer? = nil, transport: ObstacleBridgeLinuxTransport, observedPeerEndpoint: (host: String, port: Int)? = nil) {
         self.lower = nil
         self.transport = transport
         self.lowerSession = lowerSession
         self.secureLink = secureLink
         self.overlayAdapter = nil
         self.secureLinkServer = secureLinkServer
+        self.peerAddressRuntime = observedPeerEndpoint == nil ? nil : .init(clientMode: false)
+        self.observedPeerEndpoint = observedPeerEndpoint
         // OBSTACLEBRIDGE-CONCURRENCY: serial; test=myudpForegroundOwnerRetainsDistinctAuthenticatedPeerProjections
         self.deliveryFence = secureLinkServer != nil ? .init() : nil
         self.snapshot = .init(transport: transport.rawValue, state: "connected", attempts: 1, failureReason: nil)
@@ -153,6 +163,8 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
         self.secureLink = nil
         self.overlayAdapter = overlayAdapter
         self.secureLinkServer = nil
+        self.peerAddressRuntime = nil
+        self.observedPeerEndpoint = nil
         self.deliveryFence = nil
         self.snapshot = .init(transport: transport.rawValue, state: "connected", attempts: 1, failureReason: nil)
         lowerSession.onLivenessSample = { [weak self] delayMilliseconds in
@@ -170,6 +182,8 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
         self.secureLink = nil
         self.overlayAdapter = overlayAdapter
         self.secureLinkServer = nil
+        self.peerAddressRuntime = nil
+        self.observedPeerEndpoint = nil
         self.deliveryFence = nil
         self.snapshot = .init(transport: transport.rawValue, state: "connected", attempts: 1, failureReason: nil)
         lowerSession.onLivenessSample = { [weak self] delayMilliseconds in
@@ -482,7 +496,7 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
     func completeClientHandshake(sessionID: UInt64, clientNonce: Data) throws {
         guard let overlayAdapter else { return }
         // OBSTACLEBRIDGE-CONCURRENCY: serial; test=ObstacleBridgeLinuxRuntimeConfigurationTests
-        let delivered = try exchangeAdapterFrames(
+        var delivered = try exchangeAdapterFrames(
             try overlayAdapter.handleTransportConnected(sessionID: sessionID, clientNonce: clientNonce).emittedFrames
         )
         if !delivered.isEmpty {
@@ -631,6 +645,20 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
         _ plaintext: Data,
         server: ObstacleBridgeSecureLinkPSKServer
     ) throws -> Data? {
+        // OBSTACLEBRIDGE-CONCURRENCY: serial; test=myudpForegroundOwnerRetainsDistinctAuthenticatedPeerProjections
+        if let peerAddressRuntime {
+            let peerAddress = peerAddressRuntime.handleInboundFrame(
+                plaintext,
+                observedPeerHost: observedPeerEndpoint?.host,
+                observedPeerPort: observedPeerEndpoint?.port
+            )
+            if peerAddress.consumed {
+                for reply in peerAddress.emittedFrames {
+                    try sendSecureLinkBoundaryFrame(server.protect(reply))
+                }
+                return nil
+            }
+        }
         guard let deliveryFence, let inbound = deliveryFence.handleInbound(plaintext) else {
             return plaintext
         }
