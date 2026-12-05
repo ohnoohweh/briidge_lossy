@@ -87,6 +87,7 @@ ARC-CMP-001:
     - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeOverlayConnectionPolicyTests.swift::projectsAndUpdatesConnectionState
     - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeChannelMuxChannelIDAllocationTests.swift::splitsMaximumMyUDPRecordAtTheChannelMuxWireBoundary
     - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeChannelMuxSessionTests.swift::inboundCountersAreIndependentForInterleavedServices
+    - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeOverlayConnectionPolicyTests.swift::delayedTunDropDoesNotConsumeTheRecoveredDataCounter
     - swift/Tests/ObstacleBridgeLinuxAdapterTests/ObstacleBridgeLinuxOverlayChannelAdapterTests.swift::postMuxDelayDropsTunDataButRetainsCatalogAndOpen
     - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeChannelMuxSessionTests.swift::dataBeforeOpenGetsFeedbackAndFeedbackRetiresSenderChannel
     - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeWebSocketOverlayRuntimeTests.swift::clientLayerAdapterRequestsAndProjectsObservedPublicEndpoint

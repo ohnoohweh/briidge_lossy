@@ -62,6 +62,23 @@ def _args(**overrides):
 
 
 class RunnerOverlayTransportTests(unittest.TestCase):
+    def test_myudp_candidate_recovery_defers_restart_until_cycles_exhausted(self):
+        class _Session:
+            def __init__(self, cycle):
+                self.cycle = cycle
+
+            def get_connection_layers_snapshot(self):
+                return [{
+                    "transport": "myudp",
+                    "candidate_count": 2,
+                    "candidate_cycle": self.cycle,
+                    "candidate_restart_cycle_limit": 3,
+                }]
+
+        self.assertTrue(Runner._myudp_candidate_recovery_pending(_Session(0)))
+        self.assertTrue(Runner._myudp_candidate_recovery_pending(_Session(2)))
+        self.assertFalse(Runner._myudp_candidate_recovery_pending(_Session(3)))
+
     def test_request_overlay_reconnect_targets_matching_peer_id_only(self):
         class _Session:
             def __init__(self, peer_ids):

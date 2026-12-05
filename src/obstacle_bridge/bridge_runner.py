@@ -3611,6 +3611,14 @@ class Runner:
                 if sess.is_connected():
                     continue
 
+                # myUDP candidate rotation is intentionally independent from
+                # the ChannelMux lifecycle callback. Do not race its current
+                # IPv6/IPv4 (or configured-host) attempt with this process
+                # watchdog; restart only once its bounded candidate cycles
+                # have been exhausted.
+                if self._myudp_candidate_recovery_pending(sess):
+                    continue
+
                 secure_link_status = {}
                 get_secure_link_status = getattr(sess, "get_secure_link_status_snapshot", None)
                 if callable(get_secure_link_status):
@@ -3647,6 +3655,28 @@ class Runner:
             return
         except Exception as e:
             self.log.exception("[RUNNER] client restart watchdog failed: %r", e)
+
+    @staticmethod
+    def _myudp_candidate_recovery_pending(sess: ISession) -> bool:
+        getter = getattr(sess, "get_connection_layers_snapshot", None)
+        if not callable(getter):
+            return False
+        try:
+            layers = list(getter() or [])
+        except Exception:
+            return False
+        for layer in layers:
+            if not isinstance(layer, dict) or str(layer.get("transport") or "").lower() != "myudp":
+                continue
+            try:
+                candidate_count = int(layer.get("candidate_count", 0) or 0)
+                candidate_cycle = int(layer.get("candidate_cycle", 0) or 0)
+                cycle_limit = int(layer.get("candidate_restart_cycle_limit", 3) or 3)
+            except (TypeError, ValueError):
+                continue
+            if candidate_count > 1 and candidate_cycle < max(1, cycle_limit):
+                return True
+        return False
 
     # ---------- Runner-scoped CLI registrar ----------
     @staticmethod

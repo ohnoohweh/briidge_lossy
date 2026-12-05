@@ -105,6 +105,9 @@ is rejected without advancing the affected service.
 Intentional TUN overload shedding shall occur before allocation of a ChannelMux
 DATA or DATA_FRAG counter, so a locally discarded frame cannot create a
 permanent discontinuity at the receiving peer.
+For a myUDP client with multiple resolved peer candidates, the restart watchdog
+shall allow the bounded candidate-rotation cycles to try each candidate before
+requesting a process restart.
 
 Implementation note: a native TCP service read may be 65,535 bytes, while its
 ChannelMux envelope occupies eight further wire bytes. The shared Swift TCP
