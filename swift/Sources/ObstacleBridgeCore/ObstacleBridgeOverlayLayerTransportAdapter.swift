@@ -454,6 +454,17 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
         return OutboundSnapshot(emittedFrames: snapshot.emittedFrames, queuedPayloads: snapshot.queuedPayloads)
     }
 
+    /// Starts the application-side bootstrap after SecureLink authenticates
+    /// without requiring another inbound protected payload.  Datagram peers
+    /// can complete the SecureLink transcript on the client proof: in that
+    /// case the Python listener waits for the protected peer-address request,
+    /// so there is no later inbound frame that could otherwise trigger it.
+    public func authenticatedBootstrapIfReady() -> OutboundSnapshot {
+        let frames = authenticatedBootstrapFrames()
+        refreshOuterLifecycle(secureLinkStatus: secureLinkAdapter?.statusSnapshot())
+        return OutboundSnapshot(emittedFrames: frames)
+    }
+
     public func handleOutboundPayload(_ payload: Data) throws -> OutboundSnapshot {
         let fencedPayload: Data
         if deliveryFenceEnabled {
