@@ -45,6 +45,15 @@ public enum ObstacleBridgeChannelMuxSessionMessageType: UInt8, Sendable {
     case close = 2
     case dataFragment = 5
     case openChunk = 7
+    case serviceReject = 8
+}
+
+/// SERVICE_REJECT has a fixed two-byte body: rejected DATA message type and
+/// the receiver's lifecycle state. It never consumes a service counter so a
+/// peer can reject DATA before it has an outbound OPEN for that channel.
+public enum ObstacleBridgeChannelMuxServiceRejectReason: UInt8, Sendable {
+    case notOpen = 1
+    case closed = 2
 }
 
 public struct ObstacleBridgeChannelMuxSessionSnapshot: Codable, Equatable, Sendable {
@@ -101,6 +110,7 @@ public final class ObstacleBridgeChannelMuxSession {
     private let channelStride: UInt16
     private var channels: [UInt16: Channel] = [:]
     private var openingChannels: [UInt16: OpeningChannel] = [:]
+    private var closedChannels: [UInt16: ObstacleBridgeChannelMuxSessionProtocol] = [:]
     private var outbound: [ObstacleBridgeChannelMuxSessionFrame] = []
     private var droppedFrames = 0
     private var malformedFrames = 0
@@ -226,17 +236,18 @@ public final class ObstacleBridgeChannelMuxSession {
                   frame.counter == 0,
                   epochMatches(opened)
             else { malformedFrames += 1; throw ObstacleBridgeChannelMuxSessionError.malformedOpen }
+            closedChannels.removeValue(forKey: frame.channelID)
             channels[frame.channelID] = .init(service: opened.service, protocolType: protocolType, nextOutboundCounter: 0, nextInboundCounter: 1)
             recordOpened(protocolType)
             return [.connectLocal(channelID: frame.channelID, service: opened.service)]
         case .data:
-            guard var channel = channels[frame.channelID] else { malformedFrames += 1; throw ObstacleBridgeChannelMuxSessionError.unknownChannel }
+            guard var channel = channels[frame.channelID] else { return reject(frame, reason: closedChannels[frame.channelID] == protocolType ? .closed : .notOpen) }
             guard channel.protocolType == protocolType, frame.counter == channel.nextInboundCounter else { malformedFrames += 1; throw ObstacleBridgeChannelMuxSessionError.invalidCounter }
             channel.nextInboundCounter &+= 1
             channels[frame.channelID] = channel
             return [.writeLocal(channelID: frame.channelID, payload: frame.body)]
         case .dataFragment:
-            guard var channel = channels[frame.channelID] else { malformedFrames += 1; throw ObstacleBridgeChannelMuxSessionError.unknownChannel }
+            guard var channel = channels[frame.channelID] else { return reject(frame, reason: closedChannels[frame.channelID] == protocolType ? .closed : .notOpen) }
             guard channel.protocolType == protocolType, frame.counter == channel.nextInboundCounter else { malformedFrames += 1; throw ObstacleBridgeChannelMuxSessionError.invalidCounter }
             channel.nextInboundCounter &+= 1
             channels[frame.channelID] = channel
@@ -245,6 +256,16 @@ public final class ObstacleBridgeChannelMuxSession {
             guard let channel = channels[frame.channelID] else { malformedFrames += 1; throw ObstacleBridgeChannelMuxSessionError.unknownChannel }
             guard channel.protocolType == protocolType, frame.counter == channel.nextInboundCounter else { malformedFrames += 1; throw ObstacleBridgeChannelMuxSessionError.invalidCounter }
             channels.removeValue(forKey: frame.channelID)
+            closedChannels[frame.channelID] = protocolType
+            return [.closeLocal(channelID: frame.channelID)]
+        case .serviceReject:
+            guard frame.body.count == 2,
+                  (frame.body[0] == ObstacleBridgeChannelMuxSessionMessageType.data.rawValue || frame.body[0] == ObstacleBridgeChannelMuxSessionMessageType.dataFragment.rawValue),
+                  ObstacleBridgeChannelMuxServiceRejectReason(rawValue: frame.body[1]) != nil
+            else { malformedFrames += 1; throw ObstacleBridgeChannelMuxSessionError.malformedOpen }
+            guard let channel = channels[frame.channelID], channel.protocolType == protocolType else { return [] }
+            channels.removeValue(forKey: frame.channelID)
+            closedChannels[frame.channelID] = protocolType
             return [.closeLocal(channelID: frame.channelID)]
         case .openChunk:
             return []
@@ -262,6 +283,7 @@ public final class ObstacleBridgeChannelMuxSession {
         let effects = channels.keys.sorted().map(ObstacleBridgeChannelMuxSessionEffect.closeLocal)
         channels.removeAll(keepingCapacity: true)
         openingChannels.removeAll(keepingCapacity: true)
+        closedChannels.removeAll(keepingCapacity: true)
         outbound.removeAll(keepingCapacity: true)
         return effects
     }
@@ -320,5 +342,10 @@ public final class ObstacleBridgeChannelMuxSession {
     private func epochMatches(_ opened: ObstacleBridgeOpenPayload) -> Bool {
         (expectedInboundInstanceID == nil || opened.instanceID == expectedInboundInstanceID)
             && (expectedInboundConnectionSequence == nil || opened.connectionSequence == expectedInboundConnectionSequence)
+    }
+
+    private func reject(_ frame: ObstacleBridgeChannelMuxSessionFrame, reason: ObstacleBridgeChannelMuxServiceRejectReason) -> [ObstacleBridgeChannelMuxSessionEffect] {
+        let body = Data([frame.messageType, reason.rawValue])
+        return [.outbound(.init(channelID: frame.channelID, protocolType: frame.protocolType, counter: 0, messageType: ObstacleBridgeChannelMuxSessionMessageType.serviceReject.rawValue, body: body))]
     }
 }

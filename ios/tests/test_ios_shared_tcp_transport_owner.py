@@ -255,6 +255,8 @@ def test_ios_shared_tcp_transport_owner_probe_covers_provider_accept_and_inbound
                     return "remote_services_set_v2_chunk"
                 case .openChunk:
                     return "open_chunk"
+                case .serviceReject:
+                    return "service_reject"
                 }
             }
 

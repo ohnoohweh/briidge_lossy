@@ -61,7 +61,7 @@ async def _check_websockets_loopback() -> str:
 
 async def _check_cryptography_roundtrip() -> str:
     try:
-        from obstacle_bridge.crypto_extract import AESGCM, available_crypto_extract
+        from obstacle_bridge.crypto_extract import AESGCM
     except Exception:
         return "crypto extract unavailable in iOS package; fallback selected (defer secure-link crypto to native path)"
     if AESGCM is None:
@@ -76,8 +76,7 @@ async def _check_cryptography_roundtrip() -> str:
     recovered = aead.decrypt(nonce, ciphertext, aad)
     if recovered != plaintext:
         raise RuntimeError("cryptography decrypt mismatch")
-    backend = str(available_crypto_extract().get("backend") or "unknown")
-    return f"AESGCM roundtrip passed via {backend}"
+    return "AESGCM roundtrip passed"
 
 
 async def _check_aioquic_import() -> str:

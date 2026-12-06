@@ -506,6 +506,7 @@ final class ObstacleBridgeChannelMuxTunRuntime {
         backpressure: OverlayBackpressureSnapshot,
         nowNS: UInt64? = nil,
         recordInflow: Bool = true,
+        includeData: Bool = true,
         scopeID: String? = nil
     ) throws -> LocalTunSendSnapshot? {
         guard overlayConnected, acceptingEnabled else {
@@ -537,6 +538,19 @@ final class ObstacleBridgeChannelMuxTunRuntime {
         }
         channelState.bind(chanID)
 
+        // An overload drop may still need to publish a newly allocated OPEN,
+        // but it must not build DATA first: building the frame advances the
+        // per-channel wire counter even when that frame is never sent.
+        guard includeData else {
+            return LocalTunSendSnapshot(
+                chanID: chanID,
+                allocatedChannel: allocatedChannel,
+                frames: frames,
+                nextTunID: Int(session.nextAvailableChannelID),
+                nextCounter: Int(session.nextOutboundCounter(channelID: UInt16(clamping: chanID)) ?? 0)
+            )
+        }
+
         guard let dataFrames = try buildDataFrames(chanID: chanID, packet: normalizedPacket) else {
             return nil
         }
@@ -563,6 +577,7 @@ final class ObstacleBridgeChannelMuxTunRuntime {
         bufferedFrames: Int = 0,
         nowNS: UInt64? = nil,
         recordInflow: Bool = true,
+        includeData: Bool = true,
         scopeID: String? = nil
     ) throws -> LocalTunSendSnapshot? {
         try handleLocalTunPacket(
@@ -582,6 +597,7 @@ final class ObstacleBridgeChannelMuxTunRuntime {
             ),
             nowNS: nowNS,
             recordInflow: recordInflow,
+            includeData: includeData,
             scopeID: scopeID
         )
     }

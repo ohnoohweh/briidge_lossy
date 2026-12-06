@@ -177,6 +177,19 @@ struct ObstacleBridgeTelemetryTests {
         #expect((live["runtime_metrics"] as? [String: Any])?["history"] as? [Int] == Array(repeating: 1, count: 32))
     }
 
+    @Test func adminMetaEnvelopeOmitsObsoleteDashboardAndMilestoneFields() {
+        let metadata = ObstacleBridgeAdminSnapshotSupport.metaEnvelope(
+            runtimeOwner: "native", runtimeMode: "ios",
+            adminWebName: "ObstacleBridge", adminUI: [:], securityAdvisor: [:],
+            startedAt: 1, uptimeSec: 2, bootstrapState: [:],
+            transportRuntime: ["kind": "myudp"], compressLayer: [:],
+            extra: ["dashboard_enabled": true, "milestone": "C", "build": [:]]
+        )
+        #expect(metadata["dashboard_enabled"] == nil)
+        #expect(metadata["milestone"] == nil)
+        #expect(metadata["build"] as? [String: Any] != nil)
+    }
+
     private func vectorEvent() throws -> ObstacleBridgeTelemetryEvent {
         let url = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()

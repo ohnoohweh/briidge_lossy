@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+import re
 import shutil
 
 
@@ -198,10 +199,38 @@ BASELINE_PROJECT = """// !$*UTF8*$!
 """
 
 
+def assert_native_target_build_phases_are_build_phases(project: str) -> None:
+    """Reject project graphs that make Xcode dispatch buildPhase to a file."""
+
+    object_types = {
+        match.group("id"): match.group("type")
+        for match in re.finditer(
+            r"^\t\t(?P<id>[0-9A-F]{24}) /\*.*?\*/ = \{\n?\t+isa = "
+            r"(?P<type>\w+);",
+            project,
+            flags=re.MULTILINE,
+        )
+    }
+    target_blocks = re.finditer(
+        r"^\t\t[0-9A-F]{24} /\*.*?\*/ = \{\n\t\t\tisa = PBXNativeTarget;"
+        r".*?\t\t\tbuildPhases = \(\n(?P<phases>.*?)\t\t\t\);",
+        project,
+        flags=re.DOTALL | re.MULTILINE,
+    )
+    for target in target_blocks:
+        phase_ids = re.findall(r"([0-9A-F]{24}) /\*", target.group("phases"))
+        assert phase_ids
+        assert all(object_types[phase_id].endswith("BuildPhase") for phase_id in phase_ids)
+
+
 def test_patch_pbxproj_text_injects_extension_target() -> None:
     patched = patch_pbxproj_text(BASELINE_PROJECT)
 
+    assert_native_target_build_phases_are_build_phases(patched)
+
     assert "IPServer.appex" in patched
+    assert "\t\t\t\t71C200000000000000000031 /* IPServer.appex */,\n" in patched
+    assert "\t\t\t\t71C200000000000000000030 /* NetworkExtension.framework */,\n" in patched
     assert "IPHONEOS_DEPLOYMENT_TARGET = 13.0;" not in patched
     assert patched.count("IPHONEOS_DEPLOYMENT_TARGET = 15.0;") == 2
     assert 'PBXNativeTarget "IPServer"' in patched

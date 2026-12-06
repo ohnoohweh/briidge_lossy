@@ -62,6 +62,23 @@ def _args(**overrides):
 
 
 class RunnerOverlayTransportTests(unittest.TestCase):
+    def test_myudp_candidate_recovery_defers_restart_until_cycles_exhausted(self):
+        class _Session:
+            def __init__(self, cycle):
+                self.cycle = cycle
+
+            def get_connection_layers_snapshot(self):
+                return [{
+                    "transport": "myudp",
+                    "candidate_count": 2,
+                    "candidate_cycle": self.cycle,
+                    "candidate_restart_cycle_limit": 3,
+                }]
+
+        self.assertTrue(Runner._myudp_candidate_recovery_pending(_Session(0)))
+        self.assertTrue(Runner._myudp_candidate_recovery_pending(_Session(2)))
+        self.assertFalse(Runner._myudp_candidate_recovery_pending(_Session(3)))
+
     def test_request_overlay_reconnect_targets_matching_peer_id_only(self):
         class _Session:
             def __init__(self, peer_ids):
@@ -308,8 +325,8 @@ class RunnerOverlayTransportTests(unittest.TestCase):
                     sessions = Runner.build_sessions_from_overlay(args)
                 self.assertEqual([name for name, _ in sessions], [overlay_transport])
                 top = _below_delivery_fence(sessions[0][1])
-                self.assertIsInstance(top, SecureLinkPskSession)
-                self.assertIsInstance(top._inner, PeerAddressProtocolSession)
+                self.assertIsInstance(top, PeerAddressProtocolSession)
+                self.assertIsInstance(top._inner, SecureLinkPskSession)
                 factory.assert_called_once()
 
     def test_build_sessions_from_overlay_wraps_all_transports_with_peer_address_protocol_without_secure_link(self):
@@ -355,7 +372,9 @@ class RunnerOverlayTransportTests(unittest.TestCase):
                 with mock.patch.object(cls, 'from_args', return_value=mock.Mock(spec=cls)) as factory:
                     sessions = Runner.build_sessions_from_overlay(args)
                 self.assertEqual([name for name, _ in sessions], [overlay_transport])
-                self.assertIsInstance(_below_delivery_fence(sessions[0][1]), SecureLinkPskSession)
+                top = _below_delivery_fence(sessions[0][1])
+                self.assertIsInstance(top, PeerAddressProtocolSession)
+                self.assertIsInstance(top._inner, SecureLinkPskSession)
                 factory.assert_called_once()
 
     def test_build_sessions_from_overlay_rejects_missing_cert_material(self):
@@ -391,7 +410,9 @@ class RunnerOverlayTransportTests(unittest.TestCase):
                 with mock.patch.object(cls, 'from_args', return_value=mock.Mock(spec=cls)) as factory:
                     sessions = Runner.build_sessions_from_overlay(args)
                 self.assertEqual([name for name, _ in sessions], [overlay_transport])
-                self.assertIsInstance(_below_delivery_fence(sessions[0][1]), CompressLayerSession)
+                top = _below_delivery_fence(sessions[0][1])
+                self.assertIsInstance(top, PeerAddressProtocolSession)
+                self.assertIsInstance(top._inner, CompressLayerSession)
                 factory.assert_called_once()
 
     def test_build_sessions_from_overlay_enables_compress_layer_by_default(self):
@@ -399,7 +420,9 @@ class RunnerOverlayTransportTests(unittest.TestCase):
         with mock.patch.object(TcpStreamSession, 'from_args', return_value=mock.Mock(spec=TcpStreamSession)):
             sessions = Runner.build_sessions_from_overlay(args)
         self.assertEqual([name for name, _ in sessions], ['tcp'])
-        self.assertIsInstance(_below_delivery_fence(sessions[0][1]), CompressLayerSession)
+        top = _below_delivery_fence(sessions[0][1])
+        self.assertIsInstance(top, PeerAddressProtocolSession)
+        self.assertIsInstance(top._inner, CompressLayerSession)
 
     def test_build_sessions_from_overlay_keeps_passive_compress_decoder_on_listener(self):
         args = _args(overlay_transport='tcp', tcp_peer=None, compress_layer=False)
@@ -407,10 +430,11 @@ class RunnerOverlayTransportTests(unittest.TestCase):
             sessions = Runner.build_sessions_from_overlay(args)
         self.assertEqual([name for name, _ in sessions], ['tcp'])
         top = _below_delivery_fence(sessions[0][1])
-        self.assertIsInstance(top, CompressLayerSession)
-        self.assertFalse(top.get_compress_layer_status_snapshot()["enabled"])
+        self.assertIsInstance(top, PeerAddressProtocolSession)
+        self.assertIsInstance(top._inner, CompressLayerSession)
+        self.assertFalse(top._inner.get_compress_layer_status_snapshot()["enabled"])
 
-    def test_build_sessions_from_overlay_wraps_compress_layer_above_secure_link(self):
+    def test_build_sessions_from_overlay_wraps_peer_address_above_compress_and_secure_link(self):
         args = _args(
             overlay_transport='tcp',
             secure_link=True,
@@ -423,9 +447,9 @@ class RunnerOverlayTransportTests(unittest.TestCase):
             sessions = Runner.build_sessions_from_overlay(args)
         self.assertEqual([name for name, _ in sessions], ['tcp'])
         top = _below_delivery_fence(sessions[0][1])
-        self.assertIsInstance(top, CompressLayerSession)
-        self.assertIsInstance(top._inner, SecureLinkPskSession)
-        self.assertIsInstance(top._inner._inner, PeerAddressProtocolSession)
+        self.assertIsInstance(top, PeerAddressProtocolSession)
+        self.assertIsInstance(top._inner, CompressLayerSession)
+        self.assertIsInstance(top._inner._inner, SecureLinkPskSession)
 
     def test_build_sessions_from_overlay_wraps_myudp_with_delivery_fence(self):
         args = _args(overlay_transport='myudp', compress_layer=False, udp_peer='127.0.0.1')

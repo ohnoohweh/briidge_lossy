@@ -2920,9 +2920,10 @@ class SecureLinkPskSession(ISession):
         return hdr.pack(new_chan, proto, counter, mtype, dlen) + payload[hdr.size:hdr.size + dlen]
 
     def _server_rewrite_inbound_app(self, peer_id: int, payload: bytes) -> bytes:
-        # Delivery-fence records sit above SecureLink.  They are deliberately
-        # opaque here: their leading bytes are not a ChannelMux header.
-        if DeliveryFenceCodec.decode(payload) is not None:
+        # Delivery-fence records sit above SecureLink, while peer-address
+        # records sit immediately above it.  Neither is a ChannelMux record;
+        # keep both byte-for-byte intact for their owning wrapper.
+        if self._is_non_mux_control_record(payload):
             return payload
         hdr = struct.Struct(">HBHBH")
         if len(payload) < hdr.size:
@@ -2952,9 +2953,9 @@ class SecureLinkPskSession(ISession):
             self._server_chan_to_peer.pop(mux_chan, None)
 
     def _resolve_server_send_target(self, payload: bytes, peer_id: Optional[int] = None) -> Optional[Tuple[int, bytes]]:
-        # See _server_rewrite_inbound_app.  Preserve the fence record byte for
-        # byte while selecting an authenticated destination.
-        if DeliveryFenceCodec.decode(payload) is not None:
+        # See _server_rewrite_inbound_app.  Preserve non-ChannelMux control
+        # records byte-for-byte while selecting an authenticated destination.
+        if self._is_non_mux_control_record(payload):
             target_peer_id = int(peer_id) if peer_id is not None else None
             if target_peer_id is None and len(self._peer_states) == 1:
                 target_peer_id = next(iter(self._peer_states.keys()))
@@ -2994,6 +2995,15 @@ class SecureLinkPskSession(ISession):
             self._server_chan_to_peer[int(mux_chan)] = key
         routed = self._rewrite_mux_chan_id(payload, peer_chan) if peer_chan != int(mux_chan) else payload
         return target_peer_id, routed
+
+    @staticmethod
+    def _is_non_mux_control_record(payload: bytes) -> bool:
+        if DeliveryFenceCodec.decode(payload) is not None:
+            return True
+        # Keep the protocol parser with its owner.  This local import avoids a
+        # module-initialization cycle through the public bridge facade.
+        from .bridge_peer_address import PeerAddressProtocolSession
+        return PeerAddressProtocolSession.is_control_frame(payload)
 
     def _handle_client_hello(self, peer_id: Optional[int], session_id: int, body: bytes) -> None:
         try:

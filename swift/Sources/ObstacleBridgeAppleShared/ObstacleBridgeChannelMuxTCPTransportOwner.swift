@@ -210,6 +210,9 @@ final class ObstacleBridgeChannelMuxTCPTransportOwner: @unchecked Sendable {
                         transportEventSink?(.serverClosed(chanID: frame.chanID))
                     }
                 }
+            case .serviceReject:
+                // OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_channel_mux_tcp_owner_keeps_network_callbacks_on_owner_queue
+                eventSink?("\(eventPrefix)_tcp_service_reject_received", ["chan_id": frame.chanID])
             default:
                 break
             }

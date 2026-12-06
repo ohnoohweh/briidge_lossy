@@ -168,6 +168,21 @@ def _args(**overrides):
 
 
 class SecureLinkPskSessionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_server_preserves_and_routes_peer_address_control_records(self):
+        """OBPA is below the fence, not a ChannelMux record to rewrite."""
+        server = SecureLinkPskSession(FakeInnerSession(connected=True), _args(), "myudp")
+        peer_id = 17
+        server._peer_states[peer_id] = _SecureLinkPeerState(
+            session_id=9,
+            client_nonce=b"client",
+            authenticated=True,
+        )
+        request = b"OBPA\x02\x01\x00"
+        reply = b"OBPA\x02\x02\x04\x7f\x00\x00\x01" + (443).to_bytes(2, "big")
+
+        self.assertEqual(server._server_rewrite_inbound_app(peer_id, request), request)
+        self.assertEqual(server._resolve_server_send_target(reply, peer_id=peer_id), (peer_id, reply))
+
     async def test_server_retires_rtt_live_peer_that_never_starts_secure_link_handshake(self):
         inner = FakeInnerSession(connected=True)
         inner.server_peer_rows = [{

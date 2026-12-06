@@ -99,6 +99,12 @@ public final class ObstacleBridgeOverlayStackPlanner {
             layersBottomUp.append("compress_layer")
         }
 
+        // Peer-address discovery is an application-side control exchange. It
+        // must be protected by any configured compression/SecureLink layers,
+        // while the delivery fence remains above it.  Keep the declarative
+        // plan aligned with the runtime adapter and Python wrapper order.
+        layersBottomUp.append("peer_address_protocol")
+
         // Stream transports share the delivery acknowledgement/replay fence
         // above every optional transform.  myUDP keeps its native datagram
         // acknowledgement path, so it is deliberately not wrapped here.

@@ -379,6 +379,7 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
         peerAddressRuntime?.handleTransportDisconnected()
         secureLinkAdapter?.handleTransportDisconnected()
         deliveryFenceRuntime.lowerDisconnected()
+        deliveryFenceSecureLinkSessionID = nil
         observeTransportState(connected: false, reason: "transport_disconnected")
         if let epoch = coreCoordinator.snapshot.epoch {
             applyCore(.transportFailed(epoch: epoch, reason: "transport_disconnected"))
@@ -426,6 +427,7 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
         peerAddressRuntime?.handleTransportDisconnected()
         secureLinkAdapter?.handleTransportDisconnected()
         deliveryFenceRuntime.lowerDisconnected()
+        deliveryFenceSecureLinkSessionID = nil
         applyCore(.start)
         transportLifecycle = ObstacleBridgeConnectionLifecycleEvent(
             state: .disconnected,
@@ -451,7 +453,13 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
         }
         let snapshot = try secureLinkAdapter.handleTransportConnected(sessionID: sessionID, clientNonce: clientNonce)
         refreshOuterLifecycle(secureLinkStatus: secureLinkAdapter.statusSnapshot())
-        return OutboundSnapshot(emittedFrames: snapshot.emittedFrames, queuedPayloads: snapshot.queuedPayloads)
+        // Core owns the complete post-authentication transition.  Calling it
+        // here is harmless while the handshake is still pending, and ensures
+        // every owner receives one canonical bootstrap whenever this call
+        // observes an already-authenticated replacement epoch.
+        var emittedFrames = snapshot.emittedFrames
+        emittedFrames.append(contentsOf: authenticatedBootstrapFrames())
+        return OutboundSnapshot(emittedFrames: emittedFrames, queuedPayloads: snapshot.queuedPayloads)
     }
 
     public func handleOutboundPayload(_ payload: Data) throws -> OutboundSnapshot {
@@ -489,20 +497,6 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
         var deliveredPayloads: [Data] = []
         var emittedFrames: [Data] = []
         var acknowledgementFrames: [Data] = []
-        if let peerAddressRuntime {
-            let peerAddressSnapshot = peerAddressRuntime.handleInboundFrame(
-                payload,
-                observedPeerHost: observedPeerHost,
-                observedPeerPort: observedPeerPort
-            )
-            if peerAddressSnapshot.consumed {
-                return InboundSnapshot(
-                    emittedFrames: peerAddressSnapshot.emittedFrames + authenticatedBootstrapFrames(),
-                    acknowledgementFrames: [],
-                    deliveredPayloads: []
-                )
-            }
-        }
         let secureDelivered: [Data]
         if let secureLinkAdapter {
             let snapshot = secureLinkAdapter.handleInboundFrame(payload)
@@ -527,12 +521,12 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
             } else {
                 decompressed = delivered
             }
-            // Python's listener stack can surface peer-address control after
-            // its stream wrapper has admitted an APP record.  Accept the
-            // control at either side of the transform boundary: it is never
-            // ChannelMux data and must not be mistaken for a delivery-fence
-            // payload just because the peer started discovery concurrently
-            // with the first fence probe.
+            // Peer-address discovery is an application record below the
+            // delivery fence, but it is still protected by SecureLink and
+            // compression.  Python installs that layer inside its SecureLink
+            // wrapper, so inspecting the raw transport payload here makes an
+            // iOS client send OBPA outside SecureLink and prevents a Python
+            // listener from replying.  Inspect only the decoded plaintext.
             if let peerAddressRuntime {
                 let peerAddressSnapshot = peerAddressRuntime.handleInboundFrame(
                     decompressed,
@@ -540,7 +534,7 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
                     observedPeerPort: observedPeerPort
                 )
                 if peerAddressSnapshot.consumed {
-                    emittedFrames.append(contentsOf: peerAddressSnapshot.emittedFrames)
+                    emittedFrames.append(contentsOf: protectFenceRecords(peerAddressSnapshot.emittedFrames))
                     continue
                 }
             }
@@ -583,13 +577,12 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
             deliveryFenceSecureLinkSessionID = secureSessionID
             deliveryFenceRuntime.lowerDisconnected()
         }
-        // The address exchange is raw lower-transport control, but the
-        // delivery-fence PING is protected. On a synchronous stream owner,
-        // issuing both together lets the protected exchange overtake the raw
-        // request and leaves the address runtime marked as requested without
-        // an observed endpoint. Complete that exchange before starting the
-        // authenticated outer probe.
+        // The address exchange sits below the delivery fence, but is wrapped
+        // by SecureLink/compression like the Python peer-address layer.  On a
+        // synchronous stream owner, complete it before starting the outer
+        // delivery-fence PING so their request/reply turns cannot overlap.
         var frames = peerAddressRuntime?.handleTransportConnected() ?? []
+        frames = protectFenceRecords(frames)
         guard peerAddressRuntime?.clientDiscoveryComplete ?? true else { return frames }
         if deliveryFenceEnabled && !deliveryFenceRuntime.isConnected {
             frames.append(contentsOf: protectFenceRecords(

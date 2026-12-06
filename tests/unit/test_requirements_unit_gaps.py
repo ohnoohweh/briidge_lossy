@@ -173,8 +173,7 @@ class AdminWebResilienceUnitTests(unittest.TestCase):
 
         self.assertTrue(payload["ok"])
         self.assertEqual(payload["state"], "connected")
-        self.assertTrue(payload["admin_web_snapshot"]["stale"])
-        self.assertEqual(payload["admin_web_snapshot"]["error"], "runner_loop_timeout")
+        self.assertNotIn("admin_web_snapshot", payload)
         self.assertNotIn("runner_async_diagnostics", payload)
 
     def test_status_snapshot_uses_live_session_state_when_uncached_runner_snapshot_fails(self):
@@ -188,8 +187,7 @@ class AdminWebResilienceUnitTests(unittest.TestCase):
 
         self.assertTrue(payload["ok"])
         self.assertEqual(payload["peer_state"], "CONNECTED")
-        self.assertTrue(payload["admin_web_snapshot"]["stale"])
-        self.assertEqual(payload["admin_web_snapshot"]["error"], "AttributeError")
+        self.assertNotIn("admin_web_snapshot", payload)
 
     def test_connections_snapshot_marks_fresh_payload_when_runner_responds(self):
         args = _admin_args()
@@ -201,7 +199,7 @@ class AdminWebResilienceUnitTests(unittest.TestCase):
         ):
             payload = ui._build_connections_payload()
 
-        self.assertFalse(payload["admin_web_snapshot"]["stale"])
+        self.assertNotIn("admin_web_snapshot", payload)
         self.assertEqual(payload["app"], "udp-bidirectional-mux")
         self.assertNotIn("runner_async_diagnostics", payload)
 

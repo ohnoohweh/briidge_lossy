@@ -44,7 +44,7 @@ def test_runtime_analysis_renders_optional_memory_metrics_without_affecting_olde
     markup = (ROOT / "admin_web" / "index.html").read_text(encoding="utf-8")
     script = (ROOT / "admin_web" / "app.js").read_text(encoding="utf-8")
     assert 'id="memoryMeter"' in markup
-    assert 'src="app.js?v=20261119a"' in markup
+    assert 'src="app.js?v=20261204a"' in markup
     assert "const memory = metrics.memory_bytes;" in script
     assert "memory?.measurement_kind === 'physical_footprint'" in script
     assert "Observed termination-risk threshold" in script
@@ -351,7 +351,6 @@ def test_swift_tun_routing_snapshot_matches_python(swift_admin_web_component_run
     }
     python = _python_tun_routing_payload(connections_snapshot)
     for key in [
-        "admin_web_snapshot",
         "included_routes",
         "excluded_routes",
         "included_routes6",

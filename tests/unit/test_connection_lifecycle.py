@@ -170,6 +170,11 @@ class ConnectionLifecycleContractTests(unittest.TestCase):
         self.assertEqual(session._peer_candidate_cycle, 1)
         session.reset_connection_rotation_cycles()
         self.assertEqual(session._peer_candidate_cycle, 0)
+        layer = session.get_connection_layers_snapshot()[0]
+        self.assertEqual(layer["candidate_count"], 2)
+        self.assertEqual(layer["candidate_index"], 0)
+        self.assertEqual(layer["candidate_cycle"], 0)
+        self.assertEqual(layer["candidate_restart_cycle_limit"], 3)
 
         session._peer_candidates = [("192.0.2.10", 4433, 2)]
         single_candidate_result = session.request_connection_rotation("channelmux_disconnected")

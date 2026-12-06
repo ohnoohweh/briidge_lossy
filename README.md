@@ -561,7 +561,7 @@ The runtime config surface reserves a `tun_execution` section for helper-backed 
 
 ## Configuration
 
-`debug_logging.log_file`, `ws_session.ws_peer`, and `proxy_provider.proxy_provider_worker_native_executable` accept a string or `null`. A null log file disables file logging; null peer and worker-path values leave those optional client targets unconfigured. Component logging settings such as `log_TUN_routing`, `log_admin_web`, `log_channel_mux`, and `log_compress_layer` are independent level settings, not global overrides. They default to `WARNING`, and an absent or invalid persisted value is normalized to that default. Supervised peer workers receive their parent component levels, so an explicit parent `log_runner: INFO` is retained in the child.
+`debug_logging.log_file`, `ws_session.ws_peer`, and `proxy_provider.proxy_provider_worker_native_executable` accept a string or `null`. A null log file disables file logging; null peer and worker-path values leave those optional client targets unconfigured. Component logging settings such as `log_TUN_routing`, `log_admin_web`, `log_channel_mux`, and `log_compress_layer` are independent level settings, not global overrides. They default to `WARNING`, and an absent or invalid persisted value is normalized to that default. `log_udp_target` and `log_admin_udp_target` remain endpoint fields: a historic level placeholder such as `CRITICAL` is normalized to an inactive sink rather than parsed as a host. Supervised peer workers receive their parent component levels, so an explicit parent `log_runner: INFO` is retained in the child.
 
 ### Best practice for editing parameters
 
@@ -647,7 +647,7 @@ Current websocket payload forms:
 | `--quic-cert` | `None` | Server certificate file (PEM) |
 | `--quic-key` | `None` | Server private key file (PEM) |
 
-TCP, WebSocket, and QUIC peer clients retain a stable resume token across a brief lower-transport outage. Python myUDP retains its reliable UDP session across an Admin-triggered delivery epoch. A shared delivery fence above compression and optional SecureLink is enabled for every lower transport, including myUDP; it retains plaintext records and resumes only from the peer-confirmed watermark, so active multiplexed TCP streams continue without stale ciphertext or acknowledged-frame replay. The fence reserves its 14-byte envelope before ChannelMux sizes a stream record, keeping Python and Swift myUDP payloads within their shared 65,535-byte limit. myUDP retains its reliable datagram acknowledgements below that fence, while its Linux Swift/Python reference qualification also exchanges the fence PING/PONG and fenced DATA records. Listener probes are routed directly to their admitted peer before ChannelMux sees them, and a SecureLink server emits its encrypted handshake acknowledgement before it publishes readiness that can send the first fence probe. A SecureLink rekey completes before the new-key fence records are released. The Python myUDP qualification sends a deterministic 4 KiB record immediately before this epoch and proves the same TCP service socket receives it byte-exactly after reauthentication. Portable Python/Swift parity plans intentionally omit the per-runtime token while validating the same transport behavior; stopping a native runtime also withdraws its authenticated local services.
+TCP, WebSocket, and QUIC peer clients retain a stable resume token across a brief lower-transport outage. Python myUDP retains its reliable UDP session across an Admin-triggered delivery epoch. A shared delivery fence above compression and optional SecureLink is enabled for every lower transport, including myUDP; it retains plaintext records and resumes only from the peer-confirmed watermark, so active multiplexed TCP streams continue without stale ciphertext or acknowledged-frame replay. The fence reserves its 14-byte envelope before ChannelMux sizes a stream record, keeping Python and Swift myUDP payloads within their shared 65,535-byte limit. myUDP retains its reliable datagram acknowledgements below that fence, while its Linux Swift/Python reference qualification also exchanges the fence PING/PONG and fenced DATA records. Peer-address discovery is a SecureLink-protected application exchange below the fence: its wrapper remains outside compression and SecureLink, forwards the lower stream-record budget unchanged, and uses the decoded authenticated path for its request and reply before normal fence or ChannelMux records; accepted native listener peers retain their accepted endpoint through authenticated-session handoff, decrypt that control, and protect their reflected reply. Shared Swift Core emits the post-authentication peer-address and fence bootstrap once; macOS, iOS, and Linux transport owners only send the returned frames. Python SecureLink listeners preserve these peer-address records byte-for-byte and route them to their authenticated peer before any ChannelMux channel rewrite. Listener probes are routed directly to their admitted peer before ChannelMux sees them, and a SecureLink server emits its encrypted handshake acknowledgement before it publishes readiness that can send the first fence probe. A SecureLink rekey completes before the new-key fence records are released. On a listener, a fence-hidden ChannelMux OPEN is still attributed to its authenticated peer by the ChannelMux ownership ledger, so peer metadata keeps the correct live TCP/UDP/TUN counts after a myUDP source-tuple migration. The Python myUDP qualification sends a deterministic 4 KiB record immediately before this epoch and proves the same TCP service socket receives it byte-exactly after reauthentication. Portable Python/Swift parity plans intentionally omit the per-runtime token while validating the same transport behavior; stopping a native runtime also withdraws its authenticated local services.
 | `--quic-insecure` | `False` | Client: disable certificate verification (TEST ONLY) |
 | `--quic-max-size` | `65535` | Maximum app message size accepted/sent (default 65535). |
 
@@ -670,6 +670,11 @@ peer that opened it. The Python runtime keeps that peer identity in its local
 socket ownership while returning replies with the peer's original channel ID,
 so one reconnecting client cannot collide with another active client's reused
 channel number.
+
+For service-state mistakes, ChannelMux returns compact feedback instead of
+silently buffering stray payload: DATA received before OPEN or after CLOSE is
+rejected with a WARNING log, and the sender retires its corresponding local
+channel.
 
 #### Reverse service publishing with `--remote-servers`
 
@@ -1233,11 +1238,11 @@ Run `python scripts/qualify_telemetry.py` for the local producer-latency pre-qua
 | `--overlay-reconnect-retry-delay-ms` | `30000` | Delay in milliseconds between failed reconnect attempts for `tcp`/`quic`/`ws` client overlays. |
 | `--client-restart-if-disconnected` | `0.0` | If configured as a peer client (for example --udp-peer set) and overlay stays disconnected for this many seconds, request process restart. 0 disables. |
 
-When the outer lifecycle remains non-ready, ChannelMux rotates the lower stack after 15 seconds. Each unsuccessful rotation begins a new disconnected epoch, so configured peer candidates continue to be attempted until the outer stack reconnects or three full candidate cycles request one supervised process restart. If a lower layer rejects a rotation before creating an epoch, ChannelMux releases its pending-epoch guard and retries after the same grace period instead of leaving the path stuck.
+When the outer lifecycle remains non-ready, ChannelMux rotates the lower stack after 15 seconds. Each unsuccessful rotation begins a new disconnected epoch, so configured peer candidates continue to be attempted until the outer stack reconnects or three full candidate cycles request one supervised process restart. The myUDP client watchdog observes the same candidate-cycle state and cannot restart between an IPv6 attempt and its configured IPv4 fallback. If a lower layer rejects a rotation before creating an epoch, ChannelMux releases its pending-epoch guard and retries after the same grace period instead of leaving the path stuck.
 
 A typed transport `Disconnected` lifecycle event is authoritative: SecureLink immediately withdraws authenticated readiness and Compression follows, even if a stale raw transport object briefly still appears connected. A new transport epoch is still propagated while SecureLink remains failed or disconnected, allowing ChannelMux to continue its bounded candidate rotations through restart-required exhaustion. The peer page keeps each peer identity cell bounded to that peer's own detail rows, including listener-derived IDs such as `ws:0:-1`. If that callback is missed, the authenticated secure-link watchdog fails closed after one handshake-timeout window of lower-layer non-readiness; the Swift shared adapter applies the same rule on its next observed transport-state snapshot.
 
-ChannelMux also protects SecureLink handshake and rekey traffic under load: `channelmux_transport_delay_threshold_ms` defaults to 5000 whole milliseconds. At or above it, TCP pauses local reads and UDP drops new local packets. TUN continues draining locally, but its completed mux DATA/DATA_FRAG is dropped immediately before SecureLink; TUN OPEN control remains eligible. `channelmux_transport_delay_rotation_delay_ms` defaults to 30000 whole milliseconds; if estimated delay remains high for that duration, ChannelMux requests the normal connection rotation. Admission resumes when RTT recovers. The `mux_tcp_*_timeout_s` settings likewise use whole seconds.
+ChannelMux also protects SecureLink handshake and rekey traffic under load: `channelmux_transport_delay_threshold_ms` defaults to 5000 whole milliseconds. At or above it, TCP pauses local reads and UDP drops new local packets. TUN continues draining locally, but its completed mux DATA/DATA_FRAG is dropped immediately before SecureLink; TUN OPEN control remains eligible. A deliberately dropped TUN frame never reserves a ChannelMux counter, so recovery resumes with the next contiguous per-service sequence. `channelmux_transport_delay_rotation_delay_ms` defaults to 30000 whole milliseconds; if estimated delay remains high for that duration, ChannelMux requests the normal connection rotation. Admission resumes when RTT recovers. The `mux_tcp_*_timeout_s` settings likewise use whole seconds.
 
 WebAdmin presents that state as one active/inactive throttle indicator in each peer's ChannelMux box. The TUN / Routing page presents the same indicator only beside aggregate physical-interface statistics; shared-peer binding rows remain focused on binding state, connection identity, and RX/TX traffic rather than quota detail.
 
@@ -1274,7 +1279,7 @@ Observability:
 
 - `/api/status` omits compression counters; compression telemetry is peer-scoped
 - `/api/peers` includes per-peer `compress_layer` counters and peer traffic rates
-- WebAdmin shows compression statistics only inside peer rows
+- WebAdmin shows compression statistics only inside peer rows; an enabled layer with no attempted-compression input reports `0.0%` savings rather than `n/a`
 - On peer servers, WebAdmin shows compression on peer rows only for connected peer rows where the peer client activated compression
 
 To explicitly run without compression on both peers, set:
@@ -1647,7 +1652,9 @@ Configured server-owned shared TUN interfaces stay open while overlay peers reco
 
 The shared Python/Swift ChannelMux fixture passes explicit inbound DATA and
 CLOSE counters for server and client paths to preserve the portable Core replay
-contract in parity tests.
+contract in parity tests. Those counters are independently sequenced for each
+authenticated peer and TCP, UDP, or TUN service channel, so interleaved
+services do not produce false discontinuities.
 
 The same Core contract reserves odd ChannelMux IDs for peer/client owners and
 even IDs for listener owners; Linux, macOS, and iOS use that shared allocation
@@ -1661,6 +1668,10 @@ Its concurrent Linux Swift/Python catalog cases allocate every overlay,
 service, target, and Admin port from worker-partitioned ranges, preventing
 released ephemeral-port collisions between xdist workers.
 
+Admin metadata is limited to current process, uptime, transport, build, and
+dependency information; it omits retired crypto-extraction and snapshot-cache
+diagnostics.
+
 ### Current coverage snapshot
 Current snapshot from `python3 scripts/report_product_traceability.py`:
 
@@ -1668,9 +1679,9 @@ Current snapshot from `python3 scripts/report_product_traceability.py`:
 
 | Product | Test files | Test defs |
 | --- | ---: | ---: |
-| Python CLI/runtime, including macOS Python | `81` | `1220` |
-| macOS Swift app | `1` | `97` |
-| iOS app/extension | `31` | `242` |
+| Python CLI/runtime, including macOS Python | `84` | `1251` |
+| macOS Swift app | `1` | `100` |
+| iOS app/extension | `31` | `243` |
 
 #### Requirement traceability
 
@@ -1693,7 +1704,7 @@ The supporting manifests remain shared:
 - product-requirement traceability: [.github/requirements_traceability.yaml](.github/requirements_traceability.yaml)
 - architecture traceability: [.github/architecture_traceability.yaml](.github/architecture_traceability.yaml)
 
-This baseline also includes explicit traceability for the layered reconnect contract where a Python `myudp` transport-loss callback clears stale RTT readiness and publishes the disconnected lifecycle edge before its liveness runtime detaches, the lower overlay transport can remain connected while SecureLink is still re-handshaking, Linux Swift foreground `myudp` recovery probes retain the independent peer endpoint until its protected reply is drained and the client has emitted a Core CONTROL or IDLE acknowledgement, allow a repeated-loss probe's first protected application record through its test-owned subprocess deadline, survive two independently dropped protected application copies and a delayed, duplicated, reverse-ordered multi-chunk reply while returning Core CONTROL and IDLE effects in the same protected exchange, and a macOS mixed Swift/Python `myudp` matrix recovers a full CONTROL missing list by splitting retransmissions into wire-valid DATA batches. The mixed host-runner qualification builds only the current host binary and leaves checkout-owned Finder metadata untouched. A valid wire-sequential end-to-end counter-rollover probe remains an explicit qualification gap.
+This baseline also includes explicit traceability for the layered reconnect contract where a Python `myudp` transport-loss callback clears stale RTT readiness and publishes the disconnected lifecycle edge before its liveness runtime detaches, the lower overlay transport can remain connected while SecureLink is still re-handshaking, and a paused myUDP relay can return with a different server-observed UDP source port only when the replacement listener child also regains ChannelMux service ownership rather than merely authenticating. Linux Swift foreground `myudp` recovery probes retain the independent peer endpoint until its protected reply is drained and the client has emitted a Core CONTROL or IDLE acknowledgement, allow a repeated-loss probe's first protected application record through its test-owned subprocess deadline, survive two independently dropped protected application copies and a delayed, duplicated, reverse-ordered multi-chunk reply while returning Core CONTROL and IDLE effects in the same protected exchange, and a macOS mixed Swift/Python `myudp` matrix recovers a full CONTROL missing list by splitting retransmissions into wire-valid DATA batches. The mixed host-runner qualification builds only the current host binary and leaves checkout-owned Finder metadata untouched. A valid wire-sequential end-to-end counter-rollover probe remains an explicit qualification gap.
 Linux Swift Admin additionally publishes one redacted Core/adapter peer projection with lifecycle/readiness, epoch/session diagnostics, retry presentation, protected-frame counters/totals, sampled ChannelMux RX/TX rates, connection-row-derived TCP/UDP/TUN counts, and the shared delay-throttle summary. The projection deliberately excludes PSKs, nonces, keys, and plaintext; broader Python failure-category detail remains tracked as an explicit Linux Swift gap.
 Its silent-peer qualification records a replacement authenticated snapshot before retired protected data withdraws that epoch.
 It also covers the dedicated TUN / Routing admin surface for global-connectivity name-resolution reporting and the ChannelMux ICMP breadcrumb lane used to correlate local-TUN read, overlay send/receive, and local-TUN write decisions during packet-loss investigations. TUN-helper lifecycle diagnostics and low-level counters remain available in its collapsed Technical details disclosure. Python and iOS regression coverage additionally guards the shared ChannelMux, packet-flow, and ICMP/name-resolution admission boundaries so no TUN-originated traffic is emitted before the layered connected state is reached. Once ready, TUN reads remain unthrottled; only completed ChannelMux TUN data is dropped immediately before SecureLink when estimated transport delay reaches two seconds.

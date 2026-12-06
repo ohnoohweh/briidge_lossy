@@ -10,7 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from obstacle_bridge.bridge import AdminWebUI, ConfigAwareCLI, DebugLoggingConfigurator, SecureLinkPskSession
+from obstacle_bridge.bridge import AdminWebUI, ConfigAwareCLI, DebugLoggingConfigurator, SecureLinkPskSession, parse_runtime_args
 from obstacle_bridge.bridge_logging_ipc import NonBlockingUdpLogHandler, UdpLogQueryClient, UdpLogReceiver
 
 
@@ -26,6 +26,19 @@ def test_log_ws_session_applies_to_websockets_library_loggers():
     assert logging.getLogger("websockets").level == logging.CRITICAL
     assert logging.getLogger("websockets.client").level == logging.CRITICAL
     assert logging.getLogger("websockets.server").level == logging.CRITICAL
+
+
+def test_legacy_udp_log_level_placeholder_disables_the_sink_without_stderr(tmp_path, capsys):
+    config_path = tmp_path / "ObstacleBridge.cfg"
+    config_path.write_text(
+        json.dumps({"debug_logging": {"log_udp_target": "CRITICAL"}}), encoding="utf-8"
+    )
+
+    args = parse_runtime_args(["--config", str(config_path)], apply_logging=True)
+
+    assert args.log_udp_target is None
+    assert DebugLoggingConfigurator.from_args(args).udp_target is None
+    assert "Failed to configure UDP log target" not in capsys.readouterr().err
 
 
 def test_secure_link_logger_defaults_to_warning_until_overridden():
@@ -56,6 +69,18 @@ def test_log_secure_link_override_can_raise_verbosity():
     cfg._apply_per_section_overrides(args)
 
     assert logging.getLogger("secure_link").level == logging.INFO
+
+
+def test_log_channel_mux_also_controls_delivery_fence_diagnostics():
+    debug_cfg = DebugLoggingConfigurator(level_name="DEBUG", console_level_name="CRITICAL")
+    debug_cfg.apply()
+
+    cfg = ConfigAwareCLI(description="test")
+    args = argparse.Namespace(log_channel_mux="WARNING")
+    cfg._apply_per_section_overrides(args)
+
+    assert logging.getLogger("channel_mux").level == logging.WARNING
+    assert logging.getLogger("delivery_fence").level == logging.WARNING
 
 
 def test_log_file_moves_previous_session_to_lastsession_on_start():

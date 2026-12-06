@@ -29,6 +29,7 @@ extension ObstacleBridgeChannelMuxCodec {
         case dataFrag = 5
         case remoteServicesSetV2Chunk = 6
         case openChunk = 7
+        case serviceReject = 8
     }
 
     enum JSONValue: Equatable, Sendable {

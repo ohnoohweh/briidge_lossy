@@ -3,6 +3,46 @@ import Testing
 @testable import ObstacleBridgeCore
 
 struct ObstacleBridgeOverlayConnectionPolicyTests {
+    @Test func delayedTunDropDoesNotConsumeTheRecoveredDataCounter() throws {
+        let runtime = ObstacleBridgeChannelMuxTunRuntime(instanceID: 1, connectionSeq: 1)
+        var activeChannels = Set<Int>()
+        var stats: [String: Int] = [:]
+        var sent: [[Data]] = []
+        let packet = Data([0x45, 0, 0, 20, 0, 0, 0, 0, 64, 17, 0, 0, 10, 0, 0, 1, 10, 0, 0, 2])
+
+        try ObstacleBridgeOverlayChannelCore.sendLocalTunPacket(
+            packet,
+            started: true,
+            tunRuntime: runtime,
+            tunServiceSpec: nil,
+            tunIfname: "obtun0",
+            tunMTU: 1500,
+            overlayConnected: true,
+            bufferedFrames: 0,
+            backpressure: .init(waitingCount: 0, inflight: 0, maxInflight: 0, transmitDelayEstMS: 5_000, transportPrevWindowBytes: 0, stalled: false),
+            activeTunChanIDs: &activeChannels,
+            tunStats: &stats,
+            sendMuxFrames: { sent.append($0) }
+        )
+        try ObstacleBridgeOverlayChannelCore.sendLocalTunPacket(
+            packet,
+            started: true,
+            tunRuntime: runtime,
+            tunServiceSpec: nil,
+            tunIfname: "obtun0",
+            tunMTU: 1500,
+            overlayConnected: true,
+            bufferedFrames: 0,
+            backpressure: .init(waitingCount: 0, inflight: 0, maxInflight: 0, transmitDelayEstMS: 0, transportPrevWindowBytes: 0, stalled: false),
+            activeTunChanIDs: &activeChannels,
+            tunStats: &stats,
+            sendMuxFrames: { sent.append($0) }
+        )
+
+        let data = try #require(sent.last?.compactMap { try? ObstacleBridgeChannelMuxCodec.decode($0) }.first { $0.messageType == .data })
+        #expect(data.counter == 1)
+    }
+
     @Test func normalizesSecureLinkLifecycleFieldsForEveryPeerProducer() {
         let row = ObstacleBridgeAdminSnapshotSupport.peerEnvelope(
             id: "peer-1",

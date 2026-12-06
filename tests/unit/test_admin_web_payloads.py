@@ -1643,7 +1643,9 @@ class AdminWebPayloadTests(unittest.TestCase):
         self.assertEqual(payload["runtime_dependencies"]["missing"], [])
         self.assertTrue(payload["runtime_dependencies"]["ok"])
         self.assertEqual(payload["runtime_dependencies"]["install_hint"], "")
-        self.assertNotIn("crypto_extract", payload)
+        self.assertNotIn("crypto_extract", payload["runtime_dependencies"])
+        self.assertNotIn("dashboard_enabled", payload)
+        self.assertNotIn("milestone", payload)
 
     def test_runtime_dependency_warning_text_is_backend_driven(self):
         repo_root = pathlib.Path(__file__).resolve().parents[2]
@@ -1680,6 +1682,11 @@ class AdminWebPayloadTests(unittest.TestCase):
                 self.assertIn("renderMetric('Reported Status', layerStatus('secure_link')", text)
                 self.assertIn("renderMetric('SecureLink Phase', secureLink.state", text)
                 self.assertIn("renderMetric('Reported Status', layerStatus('compression')", text)
+                self.assertIn(
+                    ": (compressEnabled ? 0 : null);",
+                    text,
+                    "an enabled idle compression layer must display zero savings, not n/a",
+                )
                 self.assertIn("if (normalized === 'connected') return 'role-pill role-server';", text)
                 self.assertIn("if (normalized === 'disconnected') return 'role-pill role-disconnected';", text)
                 self.assertIn(".conn-table .role-disconnected", (repo_root / "admin_web" / "style.css").read_text(encoding="utf-8"))

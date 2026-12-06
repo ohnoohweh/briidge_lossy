@@ -222,7 +222,8 @@ struct ObstacleBridgeLinuxTunDeviceTests {
         #expect(metaWire?.contains("\"commit\":\"abc123\"") == true)
         #expect(metaWire?.contains("\"admin_web_name\":\"native-test\"") == true)
         #expect(metaWire?.contains("\"overlay_transport\":\"tcp\"") == true)
-        #expect(metaWire?.contains("\"dashboard_enabled\":true") == true)
+        #expect(metaWire?.contains("\"dashboard_enabled\"") == false)
+        #expect(metaWire?.contains("\"milestone\"") == false)
         let telemetryReady = DispatchSemaphore(value: 0)
         let telemetryResponse = NativeAdminStatusResponse()
         DispatchQueue.global().async {
