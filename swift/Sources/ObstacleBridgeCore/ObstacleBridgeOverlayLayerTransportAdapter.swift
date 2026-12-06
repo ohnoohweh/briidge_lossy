@@ -62,6 +62,13 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
     // logical lower peer alive. The delivery fence must still replay retained
     // plaintext through that new protection epoch.
     private var deliveryFenceSecureLinkSessionID: UInt64?
+    // A lost lowerReady probe needs a retry after a SecureLink epoch changes,
+    // but inbound retransmission can otherwise emit an unbounded probe storm.
+    // Keep the retry cadence in shared Core so Apple and Linux owners cannot
+    // drift on this recovery behavior.
+    private var deliveryFenceProbeSecureLinkSessionID: UInt64?
+    private var deliveryFenceProbeLastSentNS: UInt64 = 0
+    private static let deliveryFenceProbeRetryIntervalNS: UInt64 = 500_000_000
 
     init(
         compressRuntime: ObstacleBridgeCompressLayerRuntime? = nil,
@@ -380,6 +387,8 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
         secureLinkAdapter?.handleTransportDisconnected()
         deliveryFenceRuntime.lowerDisconnected()
         deliveryFenceSecureLinkSessionID = nil
+        deliveryFenceProbeSecureLinkSessionID = nil
+        deliveryFenceProbeLastSentNS = 0
         observeTransportState(connected: false, reason: "transport_disconnected")
         if let epoch = coreCoordinator.snapshot.epoch {
             applyCore(.transportFailed(epoch: epoch, reason: "transport_disconnected"))
@@ -397,6 +406,8 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
         secureLinkAdapter?.handleTransportDisconnected()
         deliveryFenceRuntime.lowerDisconnected()
         deliveryFenceSecureLinkSessionID = nil
+        deliveryFenceProbeSecureLinkSessionID = nil
+        deliveryFenceProbeLastSentNS = 0
         refreshOuterLifecycle(secureLinkStatus: secureLinkAdapter?.statusSnapshot())
     }
 
@@ -428,6 +439,8 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
         secureLinkAdapter?.handleTransportDisconnected()
         deliveryFenceRuntime.lowerDisconnected()
         deliveryFenceSecureLinkSessionID = nil
+        deliveryFenceProbeSecureLinkSessionID = nil
+        deliveryFenceProbeLastSentNS = 0
         applyCore(.start)
         transportLifecycle = ObstacleBridgeConnectionLifecycleEvent(
             state: .disconnected,
@@ -575,6 +588,8 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
         let secureSessionID = secureLinkAdapter?.statusSnapshot().sessionID ?? 0
         if deliveryFenceEnabled, deliveryFenceSecureLinkSessionID != secureSessionID {
             deliveryFenceSecureLinkSessionID = secureSessionID
+            deliveryFenceProbeSecureLinkSessionID = nil
+            deliveryFenceProbeLastSentNS = 0
             deliveryFenceRuntime.lowerDisconnected()
         }
         // The address exchange sits below the delivery fence, but is wrapped
@@ -584,9 +599,14 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
         var frames = peerAddressRuntime?.handleTransportConnected() ?? []
         frames = protectFenceRecords(frames)
         guard peerAddressRuntime?.clientDiscoveryComplete ?? true else { return frames }
-        if deliveryFenceEnabled && !deliveryFenceRuntime.isConnected {
+        let nowNS = DispatchTime.now().uptimeNanoseconds
+        let probeDue = deliveryFenceProbeSecureLinkSessionID != secureSessionID ||
+            nowNS &- deliveryFenceProbeLastSentNS >= Self.deliveryFenceProbeRetryIntervalNS
+        if deliveryFenceEnabled && !deliveryFenceRuntime.isConnected && probeDue {
+            deliveryFenceProbeSecureLinkSessionID = secureSessionID
+            deliveryFenceProbeLastSentNS = nowNS
             frames.append(contentsOf: protectFenceRecords(
-                deliveryFenceRuntime.lowerReady(nowNanoseconds: DispatchTime.now().uptimeNanoseconds)
+                deliveryFenceRuntime.lowerReady(nowNanoseconds: nowNS)
             ))
         }
         return frames
