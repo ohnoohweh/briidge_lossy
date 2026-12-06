@@ -130,9 +130,8 @@ struct ObstacleBridgeWebSocketOverlayRuntimeTests {
         #expect(client.observedPublicIPSnapshot() == "2001:db8::47")
         #expect(client.observedPublicPortSnapshot() == 44321)
 
-        // A later lower-transport observation uses the same shared Core
-        // transition, but must not replay the unconfirmed delivery-fence
-        // probe for this SecureLink session.
+        // Once the peer has acknowledged the shared Core delivery probe, a
+        // later lower-transport observation has no bootstrap work to emit.
         let repeatedTransportTurn = try client.handleTransportConnected()
         #expect(repeatedTransportTurn.emittedFrames.isEmpty)
     }

@@ -62,11 +62,6 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
     // logical lower peer alive. The delivery fence must still replay retained
     // plaintext through that new protection epoch.
     private var deliveryFenceSecureLinkSessionID: UInt64?
-    // A lowerReady probe replays every unconfirmed fence record.  Multiple
-    // inbound protocol turns may observe the same authenticated session, so
-    // retain the session that has already received its probe rather than
-    // re-injecting those records until a new SecureLink session starts.
-    private var deliveryFenceProbeSecureLinkSessionID: UInt64?
 
     init(
         compressRuntime: ObstacleBridgeCompressLayerRuntime? = nil,
@@ -385,7 +380,6 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
         secureLinkAdapter?.handleTransportDisconnected()
         deliveryFenceRuntime.lowerDisconnected()
         deliveryFenceSecureLinkSessionID = nil
-        deliveryFenceProbeSecureLinkSessionID = nil
         observeTransportState(connected: false, reason: "transport_disconnected")
         if let epoch = coreCoordinator.snapshot.epoch {
             applyCore(.transportFailed(epoch: epoch, reason: "transport_disconnected"))
@@ -403,7 +397,6 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
         secureLinkAdapter?.handleTransportDisconnected()
         deliveryFenceRuntime.lowerDisconnected()
         deliveryFenceSecureLinkSessionID = nil
-        deliveryFenceProbeSecureLinkSessionID = nil
         refreshOuterLifecycle(secureLinkStatus: secureLinkAdapter?.statusSnapshot())
     }
 
@@ -435,7 +428,6 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
         secureLinkAdapter?.handleTransportDisconnected()
         deliveryFenceRuntime.lowerDisconnected()
         deliveryFenceSecureLinkSessionID = nil
-        deliveryFenceProbeSecureLinkSessionID = nil
         applyCore(.start)
         transportLifecycle = ObstacleBridgeConnectionLifecycleEvent(
             state: .disconnected,
@@ -583,7 +575,6 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
         let secureSessionID = secureLinkAdapter?.statusSnapshot().sessionID ?? 0
         if deliveryFenceEnabled, deliveryFenceSecureLinkSessionID != secureSessionID {
             deliveryFenceSecureLinkSessionID = secureSessionID
-            deliveryFenceProbeSecureLinkSessionID = nil
             deliveryFenceRuntime.lowerDisconnected()
         }
         // The address exchange sits below the delivery fence, but is wrapped
@@ -593,10 +584,7 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
         var frames = peerAddressRuntime?.handleTransportConnected() ?? []
         frames = protectFenceRecords(frames)
         guard peerAddressRuntime?.clientDiscoveryComplete ?? true else { return frames }
-        if deliveryFenceEnabled,
-           !deliveryFenceRuntime.isConnected,
-           deliveryFenceProbeSecureLinkSessionID != secureSessionID {
-            deliveryFenceProbeSecureLinkSessionID = secureSessionID
+        if deliveryFenceEnabled && !deliveryFenceRuntime.isConnected {
             frames.append(contentsOf: protectFenceRecords(
                 deliveryFenceRuntime.lowerReady(nowNanoseconds: DispatchTime.now().uptimeNanoseconds)
             ))
