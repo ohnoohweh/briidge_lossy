@@ -499,6 +499,9 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
         var delivered = try exchangeAdapterFrames(
             try overlayAdapter.handleTransportConnected(sessionID: sessionID, clientNonce: clientNonce).emittedFrames
         )
+        delivered.append(contentsOf: try exchangeAdapterFrames(
+            overlayAdapter.authenticatedBootstrapIfReady().emittedFrames
+        ))
         if !delivered.isEmpty {
             requestLock.lock()
             for payload in delivered { _ = handshakeDeliveredPayloads.append(payload) }

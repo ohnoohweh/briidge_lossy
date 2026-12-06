@@ -130,10 +130,6 @@ struct ObstacleBridgeWebSocketOverlayRuntimeTests {
         #expect(client.observedPublicIPSnapshot() == "2001:db8::47")
         #expect(client.observedPublicPortSnapshot() == 44321)
 
-        // Once the peer has acknowledged the shared Core delivery probe, a
-        // later lower-transport observation has no bootstrap work to emit.
-        let repeatedTransportTurn = try client.handleTransportConnected()
-        #expect(repeatedTransportTurn.emittedFrames.isEmpty)
     }
 
     @Test func secureLinkBacklogDrainsOneFIFOMessagePerTurn() throws {
