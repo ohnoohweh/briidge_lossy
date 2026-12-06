@@ -453,16 +453,13 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
         }
         let snapshot = try secureLinkAdapter.handleTransportConnected(sessionID: sessionID, clientNonce: clientNonce)
         refreshOuterLifecycle(secureLinkStatus: secureLinkAdapter.statusSnapshot())
-        return OutboundSnapshot(emittedFrames: snapshot.emittedFrames, queuedPayloads: snapshot.queuedPayloads)
-    }
-
-    /// Starts the shared application-side bootstrap after SecureLink
-    /// authenticates. Transport owners only schedule this transition; Core
-    /// owns the emitted peer-address and delivery-fence records.
-    public func authenticatedBootstrapIfReady() -> OutboundSnapshot {
-        let frames = authenticatedBootstrapFrames()
-        refreshOuterLifecycle(secureLinkStatus: secureLinkAdapter?.statusSnapshot())
-        return OutboundSnapshot(emittedFrames: frames)
+        // Core owns the complete post-authentication transition.  Calling it
+        // here is harmless while the handshake is still pending, and ensures
+        // every owner receives one canonical bootstrap whenever this call
+        // observes an already-authenticated replacement epoch.
+        var emittedFrames = snapshot.emittedFrames
+        emittedFrames.append(contentsOf: authenticatedBootstrapFrames())
+        return OutboundSnapshot(emittedFrames: emittedFrames, queuedPayloads: snapshot.queuedPayloads)
     }
 
     public func handleOutboundPayload(_ payload: Data) throws -> OutboundSnapshot {
