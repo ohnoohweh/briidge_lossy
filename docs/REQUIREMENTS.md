@@ -89,6 +89,10 @@ own.
 Native accepted-peer listeners shall decrypt that control record before
 consuming it and SecureLink-protect the reflected reply, so it cannot be
 mistaken for raw lower-transport traffic.
+Python SecureLink listener routing shall likewise preserve valid peer-address
+request and reply records byte-for-byte, selecting their authenticated peer
+without applying ChannelMux channel rewriting before the peer-address wrapper
+consumes or emits them.
 Stream listeners shall carry the accepted peer endpoint into that authenticated
 handler so the reflected address reply remains available after handoff.
 

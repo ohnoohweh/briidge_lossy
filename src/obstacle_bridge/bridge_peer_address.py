@@ -68,6 +68,16 @@ class PeerAddressProtocolSession(ISession):
                 return frame_type, str(ipaddress.ip_address(body[:expected])), port
         return None
 
+    @classmethod
+    def is_control_frame(cls, payload: bytes) -> bool:
+        """Identify a complete peer-address record without consuming it.
+
+        SecureLink's multi-peer ChannelMux routing uses the same decrypted
+        application path.  It must leave these lower peer-address records
+        unchanged so this wrapper can reflect the observed endpoint.
+        """
+        return cls._parse_control_frame(bytes(payload or b"")) is not None
+
     def set_on_app_payload(self, cb) -> None:
         self._outer_on_app = cb
 
