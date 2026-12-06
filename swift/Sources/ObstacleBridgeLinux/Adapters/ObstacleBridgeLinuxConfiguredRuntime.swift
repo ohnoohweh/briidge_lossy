@@ -499,6 +499,7 @@ public final class ObstacleBridgeLinuxConfiguredSession: @unchecked Sendable {
         var delivered = try exchangeAdapterFrames(
             try overlayAdapter.handleTransportConnected(sessionID: sessionID, clientNonce: clientNonce).emittedFrames
         )
+        // OBSTACLEBRIDGE-CONCURRENCY: serial; test=myudpForegroundOwnerRetainsDistinctAuthenticatedPeerProjections
         delivered.append(contentsOf: try exchangeAdapterFrames(
             overlayAdapter.authenticatedBootstrapIfReady().emittedFrames
         ))
