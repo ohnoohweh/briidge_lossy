@@ -542,6 +542,7 @@ final class ObstacleBridgeUdpOverlayTransportOwner: @unchecked Sendable {
             guard started, currentPeerAddress != nil, let adapter = overlayLayerTransportAdapter else {
                 return ["ok": false, "reason": "transport_not_running"]
             }
+            // OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_ios_packet_tunnel_provider_owns_restart_without_app_process
             if adapter.secureLinkStatusSnapshot() != nil {
                 do {
                     let snapshot = try adapter.requestSecureLinkRekey()
