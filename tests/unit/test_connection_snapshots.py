@@ -746,6 +746,27 @@ class RunnerPeerSnapshotTests(unittest.TestCase):
         self.assertGreater(second["traffic"]["rx_bytes_per_sec"], 0.0)
         self.assertGreater(second["traffic"]["tx_bytes_per_sec"], 0.0)
 
+    def test_client_peer_keeps_local_tun_when_ownership_ledger_only_has_tcp(self):
+        class _ClientMux:
+            def snapshot_connections(self):
+                return {
+                    "udp": [],
+                    "tcp": [{"protocol": "tcp", "state": "connected", "chan_id": 101, "stats": {}}],
+                    "tun": [{"protocol": "tun", "state": "connected", "chan_id": 102, "stats": {}}],
+                    "counts": {"udp": 0, "tcp": 1, "tun": 1},
+                }
+
+            def snapshot_peer_owned_channels(self):
+                return {7: {101}}
+
+        runner = Runner(argparse.Namespace(no_dashboard=True, overlay_transport="myudp"))
+        runner._sessions = [_PeerSession()]
+        runner._muxes = [_ClientMux()]
+        runner._session_labels = ["myudp"]
+
+        peer = runner.get_peer_connections_snapshot()["peers"][0]
+        self.assertEqual(peer["open_connections"], {"udp": 0, "tcp": 1, "tun": 1})
+
     def test_listener_peer_without_mux_channel_does_not_claim_unowned_tun(self):
         class _ListenerSession:
             def is_connected(self):

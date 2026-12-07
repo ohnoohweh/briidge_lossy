@@ -83,6 +83,8 @@ Current design rules that should be preserved:
 - a peer-side TUN `OPEN` may bind only to a matching prestarted server-owned
   shared-TUN service
 - a peer-side TUN `OPEN` must not create a shared-TUN listener on demand
+- the server's own proactive listener `OPEN` is control-plane announcement
+  state, not a peer binding or ownership-route candidate
 - tunnel IP ownership is exact-host based, not subnet based
 - inbound peer packets are accepted only when their source address belongs to
   the sending peer's committed ownership set

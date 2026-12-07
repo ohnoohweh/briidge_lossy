@@ -823,6 +823,10 @@ class WebSocketSession(ISession):
         # send_app() prepends the 1-byte WS kind marker before payload encoding.
         return max(0, int(self._ws_max_size or 0) - 1)
 
+    def get_stream_record_limit(self) -> int:
+        """Expose the negotiated WebSocket message budget to ChannelMux wrappers."""
+        return self.get_max_app_payload_size()
+
     # ---- Data path (APP) ------------------------------------------------------
     def send_app(self, payload: bytes, peer_id: Optional[int] = None) -> int:
         if not payload:

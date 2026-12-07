@@ -3463,6 +3463,8 @@ def test_macos_utun_adapter_frame_codec_probe(tmp_path: Path) -> None:
                         "ipv6_frame_prefix": Array(ipv6Frame.prefix(4)),
                         "ipv4_roundtrip": decoded4 == ipv4Packet,
                         "ipv6_roundtrip": decoded6 == ipv6Packet,
+                        "ipv4_zero_based": decoded4[0] == 0x45,
+                        "ipv6_zero_based": decoded6[0] == 0x60,
                     ]
                     let data = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
                     FileHandle.standardOutput.write(data)
@@ -3479,6 +3481,8 @@ def test_macos_utun_adapter_frame_codec_probe(tmp_path: Path) -> None:
     assert payload["ipv6_frame_prefix"] == [0, 0, 0, 30]
     assert payload["ipv4_roundtrip"] is True
     assert payload["ipv6_roundtrip"] is True
+    assert payload["ipv4_zero_based"] is True
+    assert payload["ipv6_zero_based"] is True
 
 
 def test_macos_tun_helper_contract_snapshot_matches_python_darwin_helper(tmp_path: Path) -> None:

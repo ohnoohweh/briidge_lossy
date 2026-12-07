@@ -204,6 +204,26 @@ struct ObstacleBridgeLinuxTunHelperAdapterTests {
         #expect(commands.contains(["ip", "-4", "route", "del", "203.0.113.9/32"]))
     }
 
+    @Test func nativeSwiftHelperUsesCapturedUnderlayForRemoteFullTunnelFirewall() throws {
+        var commands: [[String]] = []
+        let backend = ObstacleBridgeLinuxNativeTunHelperBackend(commandRunner: { arguments, _ in
+            commands.append(arguments)
+            return arguments == ["ip", "-j", "-4", "route", "show", "default"] ? "[{\"gateway\":\"192.0.2.1\",\"dev\":\"eth0\"}]" : "[]"
+        })
+
+        _ = try backend.applyNetwork([
+            "ifname": "obtest0",
+            "service_catalog": "remote_servers",
+            "tun_routing": [
+                "tunnel_address": "198.18.0.1", "tunnel_prefix": 24,
+                "tunnel_gateway": "198.18.0.2", "included_routes": ["0.0.0.0/0"],
+            ],
+        ])
+
+        #expect(commands.contains(["iptables", "-A", "FORWARD", "-i", "obtest0", "-o", "eth0", "-j", "ACCEPT"]))
+        #expect(commands.contains(["iptables", "-t", "nat", "-A", "POSTROUTING", "-s", "198.18.0.1/24", "-o", "eth0", "-j", "MASQUERADE"]))
+    }
+
     @Test func nativeSwiftHelperAppliesIPv6ExclusionsWithoutAnIPv6UnderlayDefaultRoute() throws {
         var commands: [[String]] = []
         let backend = ObstacleBridgeLinuxNativeTunHelperBackend(commandRunner: { arguments, _ in

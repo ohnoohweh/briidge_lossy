@@ -649,7 +649,22 @@ class LinuxTunHelperBackend:
         listener_env = self._listener_hook_env(payload)
         wan_if = str(listener_env.get("WAN_IF") or "").strip()
         if not wan_if or wan_if.lower() == "auto":
-            return
+            # A listener that exposes the default route is the server-side
+            # full-tunnel egress point.  It must provide forwarding/NAT even
+            # when no optional lifecycle hook supplied WAN_IF.  Prefer an
+            # explicit hook value above; otherwise use the underlay captured
+            # before the full-tunnel policy was installed.
+            routing = payload.get("tun_routing") if isinstance(payload.get("tun_routing"), dict) else {}
+            wants_full_tunnel = any(
+                self._is_default_route(route)
+                for key in ("included_routes", "included_routes6")
+                for route in self._list_from_tun_routing({"tun_routing": routing}, key)
+            )
+            if self._service_catalog(payload) != "remote_servers" or not wants_full_tunnel:
+                return
+            wan_if = str(self._saved_underlay4.get("dev") or self._saved_underlay6.get("dev") or "").strip()
+            if not wan_if:
+                return
         subnet4 = self._subnet_from_tun_routing(payload, "tunnel_address", "tunnel_prefix")
         subnet6 = self._subnet_from_tun_routing(payload, "tunnel_address6", "tunnel_prefix6")
         enable_tcpmss = bool(payload.get("tun_routing", {}).get("enable_tcpmss")) if isinstance(payload.get("tun_routing"), dict) else False

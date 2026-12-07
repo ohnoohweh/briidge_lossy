@@ -1,10 +1,26 @@
 from pathlib import Path
 import argparse
 
-from obstacle_bridge.bridge_tun_routing import auto_overlay_peer_excluded_routes
+from obstacle_bridge.bridge_tun_routing import TunRoutingSettings, auto_overlay_peer_excluded_routes
 
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_tun_routing_splits_comma_delimited_cli_route_values() -> None:
+    settings = TunRoutingSettings.from_mapping(
+        {
+            "included_routes": ["0.0.0.0/0,198.18.60.0/24"],
+            "excluded_routes": ["127.0.0.0/8,203.0.113.10/32"],
+            "included_routes6": ["::/0,fd20:60::/64"],
+            "excluded_routes6": ["::1/128,2001:db8:60::10/128"],
+        }
+    )
+
+    assert settings.included_routes == ["0.0.0.0/0", "198.18.60.0/24"]
+    assert settings.excluded_routes == ["127.0.0.0/8", "203.0.113.10/32"]
+    assert settings.included_routes6 == ["::/0", "fd20:60::/64"]
+    assert settings.excluded_routes6 == ["::1/128", "2001:db8:60::10/128"]
 
 
 def test_auto_overlay_peer_excluded_routes_splits_multi_host_peer_list() -> None:

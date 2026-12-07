@@ -1501,14 +1501,17 @@ REQ-MUX-006:
   unit_tests:
     - tests/unit/test_channel_mux_listener_mode.py::test_local_tun_packet_opens_channel_and_sends_data
     - tests/unit/test_channel_mux_listener_mode.py::test_tun_device_keeps_symmetric_channel_aliases_routable
+    - tests/unit/test_channel_mux_listener_mode.py::test_proactive_shared_tun_open_does_not_create_a_phantom_peer_binding
     - tests/unit/test_channel_mux_listener_mode.py::test_peer_tun_close_removes_closed_channel_from_interface_aliases
     # Includes cross-transport shared binding/return-route behavior, Admin connection-id resolution, and disconnect cleanup.
     - tests/unit/test_channel_mux_listener_mode.py::test_process_shared_tun_registry_reuses_prestarted_server_owned_tun
     - tests/unit/test_connection_snapshots.py::test_peer_snapshot_includes_tun_payload_and_rates
+    - tests/unit/test_connection_snapshots.py::test_client_peer_keeps_local_tun_when_ownership_ledger_only_has_tcp
     - tests/unit/test_connection_snapshots.py::test_listener_peer_without_mux_channel_does_not_claim_unowned_tun
     - tests/unit/test_connection_snapshots.py::test_snapshot_counts_idle_tun_interface_as_listening_not_open
     - tests/unit/test_connection_snapshots.py::test_snapshot_counts_active_tun_channel_as_open
     - tests/unit/test_connection_snapshots.py::test_snapshot_collapses_tun_channel_aliases_into_one_logical_connection
+    - ios/tests/test_macos_swift_host_runner.py::test_macos_utun_adapter_frame_codec_probe
 
 REQ-MUX-007:
   integration_tests:
@@ -1572,6 +1575,7 @@ REQ-MUX-009:
     - tests/unit/test_channel_mux_listener_mode.py::test_on_overlay_state_allows_connected_non_securelink_transport
     - tests/unit/test_channel_mux_listener_mode.py::test_on_overlay_state_blocks_disconnected_non_securelink_transport
     - tests/unit/test_channel_mux_listener_mode.py::test_overlay_ready_proactively_opens_configured_tun_listener
+    - tests/unit/test_channel_mux_listener_mode.py::test_proactive_shared_tun_open_does_not_create_a_phantom_peer_binding
     - tests/unit/test_channel_mux_listener_mode.py::test_transport_epoch_tun_recovery_reopens_after_delayed_app_readiness
     - ios/tests/test_ios_swift_udp_tun_helper.py::test_ios_swift_udp_tun_helper_probe_covers_provider_tun_path
     - tests/unit/test_channel_mux_listener_mode.py::test_tcp_target_connection_defaults_to_system_proxy_egress_on_linux

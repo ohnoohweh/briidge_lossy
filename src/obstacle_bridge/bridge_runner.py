@@ -3074,7 +3074,11 @@ class Runner:
                             continue
                         if str(row.get("state", "connected")).lower() == "listening":
                             continue
-                        if mux_chans and chan_id not in mux_chans:
+                        # A client transport exposes exactly one connected peer.
+                        # Its ownership ledger can omit a locally initiated TUN
+                        # channel while still listing TCP channels, so only use
+                        # that ledger to partition channels on listener sessions.
+                        if listener_snapshot and mux_chans and chan_id not in mux_chans:
                             continue
                         if not mux_chans and listener_snapshot:
                             continue
@@ -3089,7 +3093,7 @@ class Runner:
                             continue
                         if str(row.get("state", "connected")).lower() == "listening":
                             continue
-                        if mux_chans and chan_id not in mux_chans:
+                        if listener_snapshot and mux_chans and chan_id not in mux_chans:
                             continue
                         if not mux_chans and listener_snapshot:
                             continue
@@ -3105,7 +3109,7 @@ class Runner:
                         if str(row.get("state", "connected")).lower() == "listening":
                             continue
                         aliases = row.get("channel_aliases") if isinstance(row.get("channel_aliases"), list) else [chan_id]
-                        if mux_chans and not any(alias in mux_chans for alias in aliases):
+                        if listener_snapshot and mux_chans and not any(alias in mux_chans for alias in aliases):
                             continue
                         if not mux_chans and listener_snapshot:
                             continue

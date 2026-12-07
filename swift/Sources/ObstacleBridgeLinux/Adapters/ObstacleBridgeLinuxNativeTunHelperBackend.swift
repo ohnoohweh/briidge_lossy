@@ -117,7 +117,7 @@ public final class ObstacleBridgeLinuxNativeTunHelperBackend: ObstacleBridgeLinu
         var excluded: [(String, String)] = []
         let dnsServers = (routing["dns_servers"] as? [String] ?? []).filter { !$0.isEmpty }
         let hookEnvironment = payload["listener_hook_env"] as? [String: Any] ?? [:]
-        let wanInterface = (hookEnvironment["WAN_IF"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let configuredWANInterface = (hookEnvironment["WAN_IF"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let hookPath = (payload["hook_path"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if !hookPath.isEmpty && !hookPath.hasPrefix("/") { throw ObstacleBridgeLinuxTunHelperAdapterError.unavailable("hook_path must be an absolute executable path") }
         var firewallRules: [[String]] = []
@@ -134,16 +134,6 @@ public final class ObstacleBridgeLinuxNativeTunHelperBackend: ObstacleBridgeLinu
         }
         if let cidr = try cidr("tunnel_address", "tunnel_prefix", "-4") { addresses.append(("-4", cidr)) }
         if let cidr = try cidr("tunnel_address6", "tunnel_prefix6", "-6") { addresses.append(("-6", cidr)) }
-        if !wanInterface.isEmpty && wanInterface.lowercased() != "auto" {
-            for (family, cidr) in addresses {
-                let binary = family == "-4" ? "iptables" : "ip6tables"
-                firewallRules += [
-                    [binary, "-A", "FORWARD", "-i", ifname, "-o", wanInterface, "-j", "ACCEPT"],
-                    [binary, "-A", "FORWARD", "-i", wanInterface, "-o", ifname, "-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT"],
-                    [binary, "-t", "nat", "-A", "POSTROUTING", "-s", cidr, "-o", wanInterface, "-j", "MASQUERADE"],
-                ]
-            }
-        }
         for (family, key, gatewayKey) in [("-4", "included_routes", "tunnel_gateway"), ("-6", "included_routes6", "tunnel_gateway6")] {
             for route in (routing[key] as? [String] ?? []) where !route.isEmpty {
                 if Self.isDefaultRoute(route) { fullTunnelGateways[family] = (routing[gatewayKey] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -162,6 +152,21 @@ public final class ObstacleBridgeLinuxNativeTunHelperBackend: ObstacleBridgeLinu
                     if let via = route["gateway"] as? String { record["via"] = via }
                     if let source = route["prefsrc"] as? String { record["src"] = source }
                     savedUnderlay[family] = record
+                }
+            }
+            var wanInterface = configuredWANInterface
+            let isRemoteServer = (payload["service_catalog"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "remote_servers"
+            if (wanInterface.isEmpty || wanInterface.lowercased() == "auto"), isRemoteServer, !fullTunnelGateways.isEmpty {
+                wanInterface = savedUnderlay["-4"]?["dev"] ?? savedUnderlay["-6"]?["dev"] ?? ""
+            }
+            if !wanInterface.isEmpty && wanInterface.lowercased() != "auto" {
+                for (family, cidr) in addresses {
+                    let binary = family == "-4" ? "iptables" : "ip6tables"
+                    firewallRules += [
+                        [binary, "-A", "FORWARD", "-i", ifname, "-o", wanInterface, "-j", "ACCEPT"],
+                        [binary, "-A", "FORWARD", "-i", wanInterface, "-o", ifname, "-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT"],
+                        [binary, "-t", "nat", "-A", "POSTROUTING", "-s", cidr, "-o", wanInterface, "-j", "MASQUERADE"],
+                    ]
                 }
             }
             _ = try commandRunner(["ip", "link", "set", "dev", ifname, "up", "mtu", String(mtu)], false)

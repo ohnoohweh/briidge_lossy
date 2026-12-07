@@ -34,13 +34,15 @@ DEFAULT_SHARED_TUN_DISABLE_SCOPED_THROTTLE = False
 
 def _clean_list(value: Any, *, default: list[str]) -> list[str]:
     if isinstance(value, list):
-        return [str(item).strip() for item in value if str(item).strip()]
+        items = value
     if isinstance(value, str):
         text = value.strip()
         if not text:
             return list(default)
-        return [item.strip() for item in text.split(",") if item.strip()]
-    return list(default)
+        items = [text]
+    if not isinstance(value, (list, str)):
+        return list(default)
+    return [part.strip() for item in items for part in str(item).split(",") if part.strip()]
 
 
 def _clean_bool(value: Any, *, default: bool) -> bool:

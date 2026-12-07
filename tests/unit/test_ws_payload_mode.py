@@ -659,6 +659,14 @@ class WebSocketCompressionConfigTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(fallback, 65535)
         self.assertEqual(session._resolve_inbound_ws_max_size("not-a-size", "binary"), fallback)
 
+    def test_stream_record_limit_reserves_websocket_kind_byte(self):
+        args = _args("semi-text-shape")
+        args.ws_max_size = 160
+        session = WebSocketSession(args)
+
+        self.assertEqual(session.get_max_app_payload_size(), 159)
+        self.assertEqual(session.get_stream_record_limit(), 159)
+
     async def test_connect_tolerates_oversized_peer_frames_for_text_payload_modes(self):
         for mode in ("base64", "json-base64", "semi-text-shape"):
             with self.subTest(mode=mode):
