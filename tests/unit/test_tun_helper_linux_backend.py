@@ -823,7 +823,9 @@ class LinuxTunHelperBackendTests(unittest.IsolatedAsyncioTestCase):
             commands.append((cmd, bool(check)))
             stdout = ""
             returncode = 0
-            if cmd[0] in {"iptables", "ip6tables"} and len(cmd) >= 4:
+            if cmd == ("ip", "-4", "route", "show", "default"):
+                stdout = "default via 172.20.10.1 dev eth0 src 172.20.10.4\n"
+            elif cmd[0] in {"iptables", "ip6tables"} and len(cmd) >= 4:
                 key = _rule_key(cmd)
                 idx = 1 if cmd[1] != "-t" else 3
                 op = cmd[idx]
@@ -842,10 +844,11 @@ class LinuxTunHelperBackendTests(unittest.IsolatedAsyncioTestCase):
         payload = {
             "ifname": "obtun13",
             "service_catalog": "remote_servers",
-            "listener_hook_env": {"WAN_IF": "eth0"},
+            "listener_hook_env": {},
             "tun_routing": {
                 "tunnel_address": "198.18.64.2",
                 "tunnel_prefix": 24,
+                "included_routes": ["0.0.0.0/0"],
                 "enable_tcpmss": True,
             },
         }

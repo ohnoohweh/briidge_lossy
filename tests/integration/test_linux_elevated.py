@@ -562,6 +562,25 @@ def _wait_rule_table_absent(*, family: str, table: int, timeout: float = 12.0) -
     raise RuntimeError(f"policy rules for family {family} table {table} remained present beyond {timeout:.1f}s")
 
 
+def _wait_policy_table_route(*, family: str, table: int, destinations: set[str], timeout: float = 12.0) -> list[dict]:
+    end = time.time() + timeout
+    while time.time() < end:
+        completed = subprocess.run(
+            ["ip", "-j", family, "route", "show", "table", str(table)],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        try:
+            rows = json.loads(completed.stdout or "[]")
+        except json.JSONDecodeError:
+            rows = []
+        if isinstance(rows, list) and any(str(row.get("dst") or "") in destinations for row in rows if isinstance(row, dict)):
+            return [dict(row) for row in rows if isinstance(row, dict)]
+        time.sleep(0.2)
+    raise RuntimeError(f"policy table route for family {family} table {table} not present within {timeout:.1f}s")
+
+
 def _firewall_rule_present(*cmd: str) -> bool:
     completed = subprocess.run(
         [*cmd],
@@ -1568,6 +1587,10 @@ def test_overlay_e2e_linux_elevated_tun_helper_native_programs_excluded_routes_a
             pair.client_proc.admin_port or 0,
             expected_backend="linux-native",
             expected_ifname=client_ifname,
+            runtime_predicate=lambda runtime: (
+                bool(runtime.get("network_applied"))
+                and client_excluded4 in list(runtime.get("applied_excluded_ipv4_routes") or [])
+            ),
         )
         server_status = _wait_tun_helper_runtime(
             pair.server_proc.admin_port or 0,
@@ -1605,13 +1628,15 @@ def test_overlay_e2e_linux_elevated_tun_helper_native_programs_excluded_routes_a
 
         client_rules4 = _wait_rule_table_present(family="-4", table=client_policy4)
         server_rules4 = _wait_rule_table_present(family="-4", table=server_policy4)
-        assert any(str(row.get("dst") or "") == "0.0.0.0/0" for row in client_rules4)
-        assert any(str(row.get("dst") or "") == "0.0.0.0/0" for row in server_rules4)
+        assert client_rules4 and server_rules4
+        _wait_policy_table_route(family="-4", table=client_policy4, destinations={"default", "0.0.0.0/0"})
+        _wait_policy_table_route(family="-4", table=server_policy4, destinations={"default", "0.0.0.0/0"})
         if have_ipv6_default:
             client_rules6 = _wait_rule_table_present(family="-6", table=client_policy6)
             server_rules6 = _wait_rule_table_present(family="-6", table=server_policy6)
-            assert any(str(row.get("dst") or "") == "::/0" for row in client_rules6)
-            assert any(str(row.get("dst") or "") == "::/0" for row in server_rules6)
+            assert client_rules6 and server_rules6
+            _wait_policy_table_route(family="-6", table=client_policy6, destinations={"default", "::/0"})
+            _wait_policy_table_route(family="-6", table=server_policy6, destinations={"default", "::/0"})
     finally:
         pair.stop()
 

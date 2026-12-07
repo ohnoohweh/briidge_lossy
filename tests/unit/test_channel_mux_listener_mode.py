@@ -2802,6 +2802,34 @@ class ChannelMuxRemoteCatalogTests(unittest.IsolatedAsyncioTestCase):
             await self.mux.on_overlay_state(True)
         self.assertEqual(len(self.session.sent), 1)
 
+    async def test_proactive_shared_tun_open_does_not_create_a_phantom_peer_binding(self):
+        spec = ChannelMux.ServiceSpec(
+            svc_id=9,
+            l_proto="tun",
+            l_bind="obtun0",
+            l_port=1500,
+            r_proto="tun",
+            r_host="obtun1",
+            r_port=1500,
+            options={
+                "shared_tun_ownership": {
+                    "mode": "server_shared",
+                    "peers": [{"peer_ref": "client-a", "ipv4": ["192.168.107.2"]}],
+                }
+            },
+        )
+        svc_key = ("local", 0, 9)
+        dev = ChannelMux.TunDevice(fd=-1, ifname="obtun0", mtu=1500, service_key=svc_key)
+        self.mux._local_services[svc_key] = spec
+        self.mux._svc_tun_devices[svc_key] = dev
+        self.mux._install_shared_tun_ownership_for_service(svc_key, spec)
+
+        with patch.object(self.mux, "_start_all_services", new=AsyncMock()):
+            await self.mux.on_overlay_state(True)
+
+        snapshot = self.mux._shared_tun_runtime_snapshot_for_service(svc_key)
+        self.assertEqual(snapshot["active_peer_bindings"], [])
+
     async def test_reconnect_reannounces_tun_open_when_first_epoch_open_is_lost(self):
         """A dropped reconnect OPEN must not strand an otherwise-live TUN."""
         spec = ChannelMux.ServiceSpec(

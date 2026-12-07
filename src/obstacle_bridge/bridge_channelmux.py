@@ -707,6 +707,11 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
         self._tun_helper_client = None
         self._tun_helper_backend = None
         self._tun_helper_open_tasks: dict[int, asyncio.Task] = {}
+        # One helper owns one host interface.  Several control-plane paths can
+        # concurrently represent that interface, but they must not retry a
+        # failed host-network apply merely because another TUN channel arrives.
+        self._tun_helper_network_apply_attempted_ifnames: set[str] = set()
+        self._tun_helper_network_apply_has_explicit_wan: dict[str, bool] = {}
         self._tun_helper_reader_tasks: dict[int, asyncio.Task] = {}
         self._tun_helper_remove_tasks: dict[int, asyncio.Task] = {}
         self._tun_helper_devices: dict[int, ChannelMux.TunDevice] = {}
@@ -4627,6 +4632,8 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
             return
         if not self._tun_helper_network_apply_enabled():
             return
+        if not self._claim_tun_helper_network_apply(dev):
+            return
         backend = self._tun_helper_backend
         if backend is not None:
             apply_network = getattr(backend, "local_apply_network", None)
@@ -4644,6 +4651,32 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
         dev.helper_network_applied = True
         self.loop.create_task(self._tun_helper_apply_network_async(client, dev))
 
+    def _claim_tun_helper_network_apply(self, dev: "ChannelMux.TunDevice") -> bool:
+        """Reserve the sole network apply attempt for a helper-owned interface."""
+        ifname = str(getattr(dev, "ifname", "") or "").strip()
+        if not ifname:
+            return False
+        payload = self._tun_helper_network_payload(dev)
+        listener_env = payload.get("listener_hook_env") if isinstance(payload.get("listener_hook_env"), dict) else {}
+        has_explicit_wan = bool(str(listener_env.get("WAN_IF") or "").strip())
+        if ifname in self._tun_helper_network_apply_attempted_ifnames:
+            # A peer-created channel may arrive before the configured listener
+            # object.  Let the listener replace that provisional apply exactly
+            # once when it contributes explicit WAN/firewall policy; do not
+            # otherwise turn a failed apply into an implicit retry.
+            if has_explicit_wan and not self._tun_helper_network_apply_has_explicit_wan.get(ifname, False):
+                self._tun_helper_network_apply_has_explicit_wan[ifname] = True
+                return True
+            return False
+        self._tun_helper_network_apply_attempted_ifnames.add(ifname)
+        self._tun_helper_network_apply_has_explicit_wan[ifname] = has_explicit_wan
+        return True
+
+    def _release_tun_helper_network_apply(self, dev: "ChannelMux.TunDevice") -> None:
+        ifname = str(getattr(dev, "ifname", "") or "").strip()
+        self._tun_helper_network_apply_attempted_ifnames.discard(ifname)
+        self._tun_helper_network_apply_has_explicit_wan.pop(ifname, None)
+
     def _tun_helper_remove_network_for_device(self, dev: "ChannelMux.TunDevice") -> None:
         if not self._tun_helper_manages_device(dev):
             return
@@ -4657,6 +4690,7 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
                 return
             remove_network(self._tun_helper_network_payload(dev))
             dev.helper_network_applied = False
+            self._release_tun_helper_network_apply(dev)
             return
         client = self._tun_helper_client
         if client is None:
@@ -4735,9 +4769,10 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
             if self._tun_helper_network_apply_enabled():
                 # Keep OPEN and APPLY_NETWORK ordered so a peer channel cannot
                 # start passing packets through an unconfigured TUN.
-                dev.helper_network_applied = True
-                self.log.info("[TUN/HELPER] helper apply inline after open if=%s", dev.ifname)
-                await self._tun_helper_apply_network_async(client, dev)
+                if self._claim_tun_helper_network_apply(dev):
+                    dev.helper_network_applied = True
+                    self.log.info("[TUN/HELPER] helper apply inline after open if=%s", dev.ifname)
+                    await self._tun_helper_apply_network_async(client, dev)
         except asyncio.CancelledError:
             self.log.warning("[TUN/HELPER] helper open cancelled if=%s mtu=%s", dev.ifname, dev.mtu)
             raise
@@ -4766,6 +4801,7 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
     async def _tun_helper_remove_network_async(self, client: Any, dev: "ChannelMux.TunDevice") -> None:
         try:
             await client.remove_network(self._tun_helper_network_payload(dev))
+            self._release_tun_helper_network_apply(dev)
         except Exception as exc:
             with contextlib.suppress(Exception):
                 await client.snapshot()
@@ -5043,11 +5079,24 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
         self._tun_by_chan[chan] = dev
         if peer_id is not None:
             self._tun_by_peer_chan[(int(peer_id), int(chan))] = dev
+        # A locally announced listener channel is a control-plane path to
+        # advertise the shared device, not a remote peer binding.  It carries
+        # peer id 0 for ordinary local services, so feeding it through the
+        # process registry would allocate a phantom shared peer and make the
+        # ownership snapshot overcount every server-owned interface by one.
+        binding_peer_id = peer_id if peer_id is not None else self._chan_owner_peer_id.get(int(chan))
+        if (
+            binding_peer_id is not None
+            and int(binding_peer_id) == 0
+            and isinstance(getattr(dev, "service_key", None), tuple)
+            and str(dev.service_key[0]) == "local"
+        ):
+            binding_peer_id = None
         self._record_shared_tun_peer_binding(
             getattr(dev, "service_key", None),
             self._shared_tun_peer_id_for_device(
                 dev,
-                peer_id if peer_id is not None else self._chan_owner_peer_id.get(int(chan)),
+                binding_peer_id,
             ),
             int(chan),
         )

@@ -577,6 +577,7 @@ Notes for those commands:
 - they are intentionally excluded from the shared CI subsets
 - the Linux slice requires Linux, `/dev/net/tun`, the `ip` command, and permission to create/configure TUN interfaces
 - the Linux script self-elevates with `sudo` when needed and sets the explicit opt-in flag so accidental local `pytest` runs still stay non-privileged; the normal desktop runtime now also relaunches itself through `sudo` for local TUN startup when required
+- the Linux shared-TUN cases verify that a server's proactive local listener `OPEN` remains control-plane state and is not counted as a remote ownership binding; run the wrapper as a single suite rather than launching overlapping privileged instances on the same host
 - the same Linux command is also available as the VS Code task `Linux Elevated Integration Tests`
 - the macOS slice requires macOS, `ifconfig`, `networksetup`, `route`, and permission to create/configure `utun` interfaces; it now proves both the Python inline hook path and the Python `darwin-native` helper backend on real elevated Darwin state
 - the macOS script self-elevates with `sudo` when needed and sets the explicit opt-in flag so accidental local `pytest` runs still stay non-privileged

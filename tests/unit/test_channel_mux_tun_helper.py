@@ -547,6 +547,80 @@ class ChannelMuxTunHelperTests(unittest.IsolatedAsyncioTestCase):
                 await client.close()
                 await server.stop()
 
+    async def test_helper_mode_does_not_retry_failed_apply_for_duplicate_interface(self):
+        class _FailingBackend(LinuxTunHelperInMemoryBackend):
+            def local_apply_network(self, payload):
+                self._apply_calls += 1
+                self._network_applied = False
+                self._last_failure = {
+                    "operation": "apply_network",
+                    "stage": "dns_apply",
+                    "error_type": "RuntimeError",
+                    "detail": "dns failed",
+                    "cleanup_attempted": True,
+                    "cleanup_ok": True,
+                    "unix_ts": 1700000400.0,
+                }
+                raise RuntimeError("dns failed")
+
+            def local_snapshot(self):
+                payload = super().local_snapshot()
+                payload["last_failure"] = dict(getattr(self, "_last_failure", {}))
+                return payload
+
+        with tempfile.TemporaryDirectory() as tmp:
+            socket_path = _test_helper_endpoint(tmp)
+            backend = _FailingBackend()
+            server = TunHelperServer(backend=backend, session_token="secret")
+            await server.start(socket_path)
+            client = TunHelperClient(socket_path=socket_path, session_token="secret")
+            await client.connect()
+            try:
+                args = build_runtime_args_from_config(
+                    {"tun_execution": {"mode": "helper", "helper_backend": "linux-python", "helper_apply_network": True}}
+                )
+                args._tun_helper_settings = TunExecutionSettings.from_mapping(vars(args))
+                args._tun_helper_client = client
+                mux = ChannelMux.from_args(_FakeSession(connected=True), asyncio.get_running_loop(), args)
+
+                first = mux._open_tun_device("obtun0", 1600, svc_key=("local", 0, 20))
+                second = mux._open_tun_device("obtun0", 1600)
+                await asyncio.sleep(0.05)
+
+                snapshot = client.cached_snapshot()
+                self.assertFalse(first.helper_network_applied)
+                self.assertFalse(second.helper_network_applied)
+                self.assertEqual(snapshot["apply_calls"], 1)
+                self.assertEqual(snapshot["last_failure"]["stage"], "dns_apply")
+            finally:
+                await client.close()
+                await server.stop()
+
+    async def test_helper_mode_allows_listener_wan_policy_to_replace_provisional_apply(self):
+        args = self._helper_args()
+        mux = ChannelMux.from_args(_FakeSession(connected=True), asyncio.get_running_loop(), args)
+        service_key = ("local", 0, 21)
+        mux._local_services[service_key] = ChannelMux.ServiceSpec(
+            svc_id=21,
+            l_proto="tun",
+            l_bind="obtun0",
+            l_port=1600,
+            r_proto="tun",
+            r_host="obtun0",
+            r_port=1600,
+            lifecycle_hooks={
+                "listener": {
+                    "on_created": {"argv": ["noop"], "env": {"WAN_IF": "eth0"}},
+                }
+            },
+        )
+        provisional = ChannelMux.TunDevice(fd=-1, ifname="obtun0", mtu=1600, helper_managed=True)
+        listener = ChannelMux.TunDevice(fd=-1, ifname="obtun0", mtu=1600, service_key=service_key, helper_managed=True)
+
+        self.assertTrue(mux._claim_tun_helper_network_apply(provisional))
+        self.assertTrue(mux._claim_tun_helper_network_apply(listener))
+        self.assertFalse(mux._claim_tun_helper_network_apply(listener))
+
     async def test_helper_mode_refreshes_helper_snapshot_after_apply_success(self):
         with tempfile.TemporaryDirectory() as tmp:
             socket_path = _test_helper_endpoint(tmp)
