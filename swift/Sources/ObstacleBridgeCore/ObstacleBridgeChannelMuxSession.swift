@@ -294,6 +294,17 @@ public final class ObstacleBridgeChannelMuxSession {
         channels[channelID]?.nextOutboundCounter
     }
 
+    /// A retained channel's OPEN starts a fresh receiver-side sequence after
+    /// the peer has replaced its ChannelMux epoch.  The next DATA must
+    /// therefore be counter one, just as it is after an initially accepted
+    /// OPEN.
+    func resetOutboundCounterForReannouncedOpen(channelID: UInt16) -> Bool {
+        guard var channel = channels[channelID] else { return false }
+        channel.nextOutboundCounter = 0
+        channels[channelID] = channel
+        return true
+    }
+
     /// Adapters may retrieve a service only after the session has admitted its
     /// OPEN record. This preserves Core as the sole OPEN validation owner
     /// while allowing native code to create the corresponding local socket.
