@@ -205,7 +205,7 @@ def assert_native_target_build_phases_are_build_phases(project: str) -> None:
     object_types = {
         match.group("id"): match.group("type")
         for match in re.finditer(
-            r"^\t\t(?P<id>[0-9A-F]{24}) /\*.*?\*/ = \{\n?\t+isa = "
+            r"^\t\t(?P<id>[0-9A-F]{24}) /\*.*?\*/ = \{\s*isa = "
             r"(?P<type>\w+);",
             project,
             flags=re.MULTILINE,
@@ -221,6 +221,21 @@ def assert_native_target_build_phases_are_build_phases(project: str) -> None:
         phase_ids = re.findall(r"([0-9A-F]{24}) /\*", target.group("phases"))
         assert phase_ids
         assert all(object_types[phase_id].endswith("BuildPhase") for phase_id in phase_ids)
+
+    phase_blocks = re.finditer(
+        r"^\t\t[0-9A-F]{24} /\*.*?\*/ = \{\n"
+        r"\t\t\tisa = PBX\w*BuildPhase;.*?"
+        r"\t\t\tfiles = \(\n(?P<files>.*?)\t\t\t\);",
+        project,
+        flags=re.DOTALL | re.MULTILINE,
+    )
+    for phase in phase_blocks:
+        file_ids = re.findall(r"([0-9A-F]{24}) /\*", phase.group("files"))
+        # The historical Briefcase fixture omits one unrelated build-file
+        # definition. The regression we guard is a resolved PBXFileReference
+        # being listed as a build-phase file, which makes Xcode send it the
+        # PBXBuildFile-only ``buildPhase`` selector.
+        assert all(object_types.get(file_id) != "PBXFileReference" for file_id in file_ids)
 
 
 def test_patch_pbxproj_text_injects_extension_target() -> None:
@@ -259,6 +274,8 @@ def test_patch_pbxproj_text_repairs_stale_ipserver_file_reference_in_build_phase
     )
     assert ipserver_target is not None
     assert "71C200000000000000000031 /* IPServer.appex */" not in ipserver_target.group("phases")
+    assert "71C500000000000000000159 /* ObstacleBridgeDeliveryFenceRuntime.swift in Sources */" not in repaired
+    assert "71C500000000000000000059 /* ObstacleBridgeDeliveryFenceRuntime.swift in Sources */" in repaired
     assert "GeneratedSources/IPServer/PacketTunnelProvider.swift" in patched
     assert "native/IPServer/IPServer.entitlements" in patched
     assert "swift/Sources/ObstacleBridgeAppleShared/ObstacleBridgeNativeCrypto.swift" in patched
