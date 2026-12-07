@@ -1511,6 +1511,7 @@ REQ-MUX-006:
     - tests/unit/test_connection_snapshots.py::test_snapshot_counts_idle_tun_interface_as_listening_not_open
     - tests/unit/test_connection_snapshots.py::test_snapshot_counts_active_tun_channel_as_open
     - tests/unit/test_connection_snapshots.py::test_snapshot_collapses_tun_channel_aliases_into_one_logical_connection
+    - ios/tests/test_macos_swift_host_runner.py::test_macos_utun_adapter_frame_codec_probe
 
 REQ-MUX-007:
   integration_tests:

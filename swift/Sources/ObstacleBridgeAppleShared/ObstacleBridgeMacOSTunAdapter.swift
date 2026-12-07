@@ -203,7 +203,10 @@ final class ObstacleBridgeMacOSTunAdapter {
 
     static func packet(fromUTUNFrame frame: Data) -> Data? {
         guard frame.count >= 4 else { return nil }
-        return frame.dropFirst(4)
+        // `Data.SubSequence` retains the original frame indices.  Core packet
+        // codecs index IP headers from zero, so materialize a fresh Data value
+        // at the platform boundary after stripping the utun family header.
+        return Data(frame.dropFirst(4))
     }
 
     static func utunFrame(for packet: Data) throws -> Data {

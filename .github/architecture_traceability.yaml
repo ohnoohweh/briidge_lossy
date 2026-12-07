@@ -712,6 +712,7 @@ ARC-CMP-004:
     - tests/integration/test_macos_swift_elevated.py::test_macos_swift_elevated_packaged_xpc_helper_death_reports_and_cleans_routes
     - tests/integration/test_macos_swift_elevated.py::test_macos_swift_elevated_packaged_xpc_helper_carries_packets_when_approved
     - tests/integration/test_macos_swift_elevated.py::test_macos_swift_elevated_installed_signed_app_admin_helper_actions
+    - ios/tests/test_macos_swift_host_runner.py::test_macos_utun_adapter_frame_codec_probe
   unit_tests:
     - tests/unit/test_config_bootstrap_cli.py::test_parse_args_legacy_null_uses_registered_default
     - ios/tests/test_ios_runtime_config_policy.py::test_runtime_config_peer_exclusions_are_portable_and_dual_stack
