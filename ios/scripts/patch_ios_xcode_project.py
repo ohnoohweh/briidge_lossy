@@ -678,6 +678,15 @@ def add_ipserver_shared_swift_sources(text: str) -> str:
         'path = "../../../../../swift/Sources/ObstacleBridgeAppleShared/ObstacleBridgeWebSocketPayloadCodec.swift";',
         f'path = "{CORE_WEBSOCKET_PAYLOAD_CODEC_PATH}";',
     )
+    # A previous first-pass template used the DeliveryFence *file* reference
+    # as a Sources-phase entry. A PBXBuildPhase may contain PBXBuildFile
+    # objects only; Xcode 26 reports this as ``PBXFileReference buildPhase``
+    # while opening the project. Drop the stale row before restoring the
+    # correctly typed build-file entry below.
+    text = text.replace(
+        "\t\t\t\t71C500000000000000000159 /* ObstacleBridgeDeliveryFenceRuntime.swift in Sources */,\n",
+        "",
+    )
     for build_id, file_id, name in IPSERVER_SHARED_SWIFT_SOURCES:
         text = insert_before(
             text,
@@ -1363,7 +1372,7 @@ def patch_ipserver_target(text: str) -> str:
             "\t\t\t\t71C500000000000000000004 /* ObstacleBridgeSecureLinkPskRuntime.swift in Sources */,\n"
             "\t\t\t\t71C500000000000000000005 /* ObstacleBridgeSecureLinkPskTransportAdapter.swift in Sources */,\n"
             "\t\t\t\t71C500000000000000000006 /* ObstacleBridgeOverlayLayerTransportAdapter.swift in Sources */,\n"
-            "\t\t\t\t71C500000000000000000159 /* ObstacleBridgeDeliveryFenceRuntime.swift in Sources */,\n"
+            "\t\t\t\t71C500000000000000000059 /* ObstacleBridgeDeliveryFenceRuntime.swift in Sources */,\n"
             "\t\t\t\t71C500000000000000000007 /* ObstacleBridgeRuntimeConfig.swift in Sources */,\n"
             "\t\t\t\t71C500000000000000000008 /* ObstacleBridgeChannelMuxTunRuntime.swift in Sources */,\n"
             "\t\t\t\t71C500000000000000000009 /* ObstacleBridgeUdpOverlayCodec.swift in Sources */,\n"
