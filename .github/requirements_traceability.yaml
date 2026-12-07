@@ -1505,6 +1505,7 @@ REQ-MUX-006:
     # Includes cross-transport shared binding/return-route behavior, Admin connection-id resolution, and disconnect cleanup.
     - tests/unit/test_channel_mux_listener_mode.py::test_process_shared_tun_registry_reuses_prestarted_server_owned_tun
     - tests/unit/test_connection_snapshots.py::test_peer_snapshot_includes_tun_payload_and_rates
+    - tests/unit/test_connection_snapshots.py::test_client_peer_keeps_local_tun_when_ownership_ledger_only_has_tcp
     - tests/unit/test_connection_snapshots.py::test_listener_peer_without_mux_channel_does_not_claim_unowned_tun
     - tests/unit/test_connection_snapshots.py::test_snapshot_counts_idle_tun_interface_as_listening_not_open
     - tests/unit/test_connection_snapshots.py::test_snapshot_counts_active_tun_channel_as_open
