@@ -932,7 +932,8 @@ REQ-LIFE-003:
   # and SecureLink, then prove replay resumes only from peer-confirmed
   # delivery evidence; its macOS-host-runner qualification includes the
   # production Python-listener↔Swift-client direction and keeps the existing
-  # myUDP socket/ChannelMux owner while refreshing only authenticated state.
+  # myUDP socket/ChannelMux owner while the shared SecureLink rekey accepts
+  # in-flight protected records before the delivery fence replays plaintext.
   # Shared Core emits the post-authentication peer-address/fence bootstrap,
   # while Apple and Linux owners only transmit its returned frames;
   # secure WebSocket and myUDP qualification include Python↔Python plus
