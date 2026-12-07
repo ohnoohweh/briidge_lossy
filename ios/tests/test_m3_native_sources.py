@@ -2092,6 +2092,7 @@ def test_ios_packet_tunnel_provider_owns_restart_without_app_process() -> None:
     assert 'snapshot["protocol_stats"] = protocolStats' in udp_owner
     assert "OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_ios_packet_tunnel_provider_owns_restart_without_app_process" in udp_reconnect
     assert "withOwnerQueue" in udp_reconnect
+    assert "adapter.requestSecureLinkRekey()" in udp_reconnect
     assert "adapter.refreshAuthenticatedEpoch()" in udp_reconnect
 
 

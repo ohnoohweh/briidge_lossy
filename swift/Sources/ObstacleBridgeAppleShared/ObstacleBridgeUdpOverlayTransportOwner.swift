@@ -530,15 +530,38 @@ final class ObstacleBridgeUdpOverlayTransportOwner: @unchecked Sendable {
         }
     }
 
-    /// Refresh only the authenticated myUDP epoch. ChannelMux service owners,
-    /// local TCP connections, the UDP source socket, and myUDP's reliable
-    /// sequence space remain live while the delivery fence replays unconfirmed
-    /// plaintext after the replacement SecureLink epoch is ready.
+    /// Rekey a protected retained myUDP session in place.  ChannelMux service
+    /// owners, the UDP source socket, and myUDP's reliable sequence space stay
+    /// live while the shared SecureLink transition accepts already-in-flight
+    /// protected records before the delivery fence replays unconfirmed
+    /// plaintext. Cleartext overlays retain the ordinary delivery-fence epoch
+    /// refresh because they have no protected generation to coordinate.
     // OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_ios_packet_tunnel_provider_owns_restart_without_app_process
     func requestTransportReconnect() -> [String: Any] {
         withOwnerQueue {
             guard started, currentPeerAddress != nil, let adapter = overlayLayerTransportAdapter else {
                 return ["ok": false, "reason": "transport_not_running"]
+            }
+            if adapter.secureLinkStatusSnapshot() != nil {
+                do {
+                    let snapshot = try adapter.requestSecureLinkRekey()
+                    for frame in snapshot.emittedFrames {
+                        overlayRuntime.recordSecureLinkBoundaryFrame(direction: "from_securelink")
+                        sendOverlayTransportPayload(frame)
+                    }
+                    return [
+                        "ok": true,
+                        "reason": "secure_link_rekey_started",
+                        "emitted_frames": snapshot.emittedFrames.count,
+                        "preserved_service_channels": true,
+                    ]
+                } catch {
+                    return [
+                        "ok": false,
+                        "reason": "secure_link_rekey_request_failed",
+                        "detail": error.localizedDescription,
+                    ]
+                }
             }
             adapter.refreshAuthenticatedEpoch()
             secureLinkHandshakePrimed = false
