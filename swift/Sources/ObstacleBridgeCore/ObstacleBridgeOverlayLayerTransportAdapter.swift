@@ -472,7 +472,7 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
         } else {
             fencedPayload = payload
         }
-        let outboundPayload = compressRuntime?.handleSendPayload(fencedPayload).wirePayload ?? fencedPayload
+        let outboundPayload = compressForLowerTransport(fencedPayload)
         if let secureLinkAdapter {
             let snapshot = try secureLinkAdapter.handleOutboundPayload(outboundPayload)
             return OutboundSnapshot(emittedFrames: snapshot.emittedFrames, queuedPayloads: snapshot.queuedPayloads)
@@ -507,19 +507,9 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
         }
 
         for delivered in secureDelivered {
-            let decompressed: Data
-            if let compressRuntime {
-                let snapshot = compressRuntime.handleInboundPayload(delivered)
-                if let payload = snapshot.deliveredPayload, !snapshot.dropped {
-                    decompressed = payload
-                } else if snapshot.dropped {
-                    compressionFailureEpoch = transportLifecycle.epoch
-                    continue
-                } else {
-                    continue
-                }
-            } else {
-                decompressed = delivered
+            guard let decompressed = decompressFromLowerTransport(delivered) else {
+                compressionFailureEpoch = transportLifecycle.epoch
+                continue
             }
             // Peer-address discovery is an application record below the
             // delivery fence, but it is still protected by SecureLink and
@@ -594,12 +584,36 @@ public final class ObstacleBridgeOverlayLayerTransportAdapter {
 
     private func protectFenceRecords(_ records: [Data]) -> [Data] {
         records.flatMap { record in
-            let compressed = compressRuntime?.handleSendPayload(record).wirePayload ?? record
+            let compressed = compressForLowerTransport(record)
             if let secureLinkAdapter, let snapshot = try? secureLinkAdapter.handleOutboundPayload(compressed) {
                 return snapshot.emittedFrames
             }
             return secureLinkAdapter == nil ? [compressed] : []
         }
+    }
+
+    /// Compression sits below the outer delivery ledger, but the ledger's
+    /// DATA body remains a ChannelMux record. Transform that body rather than
+    /// treating the OBRT envelope itself as a mux header; PING/PONG remain
+    /// opaque delivery control records.
+    private func compressForLowerTransport(_ payload: Data) -> Data {
+        guard let compressRuntime else { return payload }
+        guard let fence = try? ObstacleBridgeDeliveryFenceCodec.decode(payload), fence.kind == .data else {
+            return compressRuntime.handleSendPayload(payload).wirePayload
+        }
+        let compressed = compressRuntime.handleSendPayload(fence.body).wirePayload
+        return ObstacleBridgeDeliveryFenceCodec.encodeData(sequence: fence.sequence, payload: compressed)
+    }
+
+    private func decompressFromLowerTransport(_ payload: Data) -> Data? {
+        guard let compressRuntime else { return payload }
+        guard let fence = try? ObstacleBridgeDeliveryFenceCodec.decode(payload), fence.kind == .data else {
+            let snapshot = compressRuntime.handleInboundPayload(payload)
+            return snapshot.dropped ? nil : snapshot.deliveredPayload
+        }
+        let snapshot = compressRuntime.handleInboundPayload(fence.body)
+        guard !snapshot.dropped, let decompressed = snapshot.deliveredPayload else { return nil }
+        return ObstacleBridgeDeliveryFenceCodec.encodeData(sequence: fence.sequence, payload: decompressed)
     }
 
     /// Runs exactly one queued SecureLink application payload.  This method is

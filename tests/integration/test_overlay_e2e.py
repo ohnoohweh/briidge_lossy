@@ -2153,6 +2153,47 @@ class UdpDelayLossProxy:
         self._paused_directions.discard(str(direction))
         self._log(f'proxy resumed direction={direction}')
 
+    def arm_drop_rules(
+        self,
+        *,
+        client_to_server_data: tuple[int, ...] = (),
+        client_to_server_control: tuple[int, ...] = (),
+        server_to_client_data: tuple[int, ...] = (),
+        server_to_client_control: tuple[int, ...] = (),
+        client_to_server_min_chunks: int = 0,
+    ) -> None:
+        """Start a deterministic loss burst after a healthy connection exists.
+
+        The delay/loss tests normally count from the first datagram, which is
+        right for handshake recovery coverage. A service-path regression must
+        instead preserve that handshake and begin counting at the first loaded
+        ChannelMux traffic.
+        """
+        with self._observation_lock:
+            self._drop_rules = {
+                'client_to_server': {
+                    'data': set(client_to_server_data),
+                    'control': set(client_to_server_control),
+                },
+                'server_to_client': {
+                    'data': set(server_to_client_data),
+                    'control': set(server_to_client_control),
+                },
+            }
+            self._drop_min_chunks = {
+                'client_to_server': max(0, int(client_to_server_min_chunks)),
+            }
+            self._counters = {
+                'client_to_server': {'data': 0, 'control': 0},
+                'server_to_client': {'data': 0, 'control': 0},
+            }
+        self._log(
+            'armed drop rules after connection: '
+            f'c2s_data={len(client_to_server_data)} c2s_control={len(client_to_server_control)} '
+            f's2c_data={len(server_to_client_data)} s2c_control={len(server_to_client_control)} '
+            f'c2s_min_chunks={client_to_server_min_chunks}'
+        )
+
     def _classify(self, data: bytes) -> Optional[str]:
         parsed = PROTO.parse_frame_with_times(data)
         if not parsed:
@@ -2168,10 +2209,11 @@ class UdpDelayLossProxy:
         frame_kind = self._classify(data)
         if frame_kind is None:
             return False, None, None
-        self._counters[direction][frame_kind] += 1
-        frame_idx = self._counters[direction][frame_kind]
-        should_drop = frame_idx in self._drop_rules[direction][frame_kind]
-        min_chunks = self._drop_min_chunks.get(direction, 0)
+        with self._observation_lock:
+            self._counters[direction][frame_kind] += 1
+            frame_idx = self._counters[direction][frame_kind]
+            should_drop = frame_idx in self._drop_rules[direction][frame_kind]
+            min_chunks = self._drop_min_chunks.get(direction, 0)
         if frame_kind == 'data' and min_chunks:
             try:
                 should_drop = should_drop or len(MyUDP2BatchCodec.decode_batch(PROTO.parse_frame_with_times(data)[1])) >= min_chunks
@@ -2748,6 +2790,8 @@ def _runtime_config_from_bridge_args(
         '--overlay-reconnect-retry-delay-ms': ('overlay_reconnect_retry_delay_ms', int),
         '--secure-link-mode': ('secure_link_mode', str),
         '--secure-link-psk': ('secure_link_psk', str),
+            '--secure-link-rekey-after-frames': ('secure_link_rekey_after_frames', int),
+            '--secure-link-rekey-after-seconds': ('secure_link_rekey_after_seconds', float),
         '--compress-layer-algo': ('compress_layer_algo', str),
         '--compress-layer-level': ('compress_layer_level', int),
         '--compress-layer-min-bytes': ('compress_layer_min_bytes', int),
@@ -5205,6 +5249,8 @@ def run_case_myudp_delay_loss(
     log_dir: Path,
     case_index: int,
     runtime_mode: str = 'python-python',
+    secure_link_args: Optional[Sequence[str]] = None,
+    arm_loss_after_connected: bool = False,
 ) -> None:
     base_port = _myudp_delay_loss_base_port(case_index)
     loopback_v4, _loopback_v6 = _loopback_hosts_for_case(case_index)
@@ -5247,13 +5293,13 @@ def run_case_myudp_delay_loss(
         delay_ms=loss_case.delay_ms,
         log_path=log_dir / f'{loss_case.name}_proxy.log',
         capture_path=log_dir / f'{loss_case.name}_sanitized.pcap',
-        drop_client_to_server_data=loss_case.drop_client_to_server_data,
-        drop_client_to_server_control=loss_case.drop_client_to_server_control,
-        drop_server_to_client_data=loss_case.drop_server_to_client_data,
-        drop_server_to_client_control=loss_case.drop_server_to_client_control,
+        drop_client_to_server_data=() if arm_loss_after_connected else loss_case.drop_client_to_server_data,
+        drop_client_to_server_control=() if arm_loss_after_connected else loss_case.drop_client_to_server_control,
+        drop_server_to_client_data=() if arm_loss_after_connected else loss_case.drop_server_to_client_data,
+        drop_server_to_client_control=() if arm_loss_after_connected else loss_case.drop_server_to_client_control,
         duplicate_client_to_server_data=loss_case.duplicate_client_to_server_data,
         reorder_client_to_server_data=loss_case.reorder_client_to_server_data,
-        drop_client_to_server_min_chunks=loss_case.drop_client_to_server_min_chunks,
+        drop_client_to_server_min_chunks=0 if arm_loss_after_connected else loss_case.drop_client_to_server_min_chunks,
     )
 
     missing_cfg = str(log_dir / f'{loss_case.name}_missing.cfg')
@@ -5263,7 +5309,7 @@ def run_case_myudp_delay_loss(
         '--log', 'INFO', '--log-channel-mux', 'DEBUG', '--log-udp-session', 'DEBUG',
         '--log-file', str(log_dir / f'{loss_case.name}_bridge_server.txt'),
         '--config', missing_cfg, '--admin-web-port', '0',
-    ] + admin_args(server_admin)
+    ] + list(secure_link_args or []) + admin_args(server_admin)
     client_args = [
         '--overlay-transport', 'myudp',
         '--udp-peer', loopback_v4, '--udp-peer-port', str(proxy_listen_port),
@@ -5280,7 +5326,7 @@ def run_case_myudp_delay_loss(
     ] + (
         ['--secure-link-receive-idle-timeout-ms', str(loss_case.native_receive_idle_timeout_ms)]
         if loss_case.native_receive_idle_timeout_ms else []
-    ) + admin_args(client_admin)
+    ) + list(secure_link_args or []) + admin_args(client_admin)
     server_runtime, client_runtime = _bridge_runtime_sides(runtime_mode)
     server_cmd = build_bridge_command(
         server_runtime,
@@ -5347,6 +5393,15 @@ def run_case_myudp_delay_loss(
         if runtime_mode != 'python-server-linux-native-client':
             wait_peer_endpoint_visible(server_admin, timeout=12.0, label='server', transport='myudp')
             wait_peer_endpoint_visible(client_admin, timeout=12.0, label='client', transport='myudp')
+
+        if arm_loss_after_connected:
+            proxy.arm_drop_rules(
+                client_to_server_data=loss_case.drop_client_to_server_data,
+                client_to_server_control=loss_case.drop_client_to_server_control,
+                server_to_client_data=loss_case.drop_server_to_client_data,
+                server_to_client_control=loss_case.drop_server_to_client_control,
+                client_to_server_min_chunks=loss_case.drop_client_to_server_min_chunks,
+            )
 
         if loss_case.name == 'tc0_idle_connectivity':
             time.sleep(1.5)
@@ -10184,6 +10239,53 @@ def test_overlay_e2e_myudp_delay_loss(case_name: str, tmp_path: Path) -> None:
 
 @pytest.mark.integration
 @pytest.mark.slow
+@pytest.mark.parametrize(
+    ('runtime_mode', 'case_index'),
+    [
+        pytest.param('python-python', 1015, id='linux-python-client'),
+        pytest.param('python-server-linux-native-client', 1017, id='linux-swift-client'),
+        pytest.param('python-server-swift-client', 1019, id='macos-swift-client'),
+    ],
+)
+def test_overlay_e2e_myudp_secure_link_compress_tcp_recovers_from_postconnect_missed_list_pressure(
+    tmp_path: Path,
+    runtime_mode: str,
+    case_index: int,
+) -> None:
+    """TCP preserves exact bytes after post-connect myUDP missed-list pressure.
+
+    The proxy drops more consecutive data chunks than the myUDP missed-list
+    can report in one CONTROL frame.  Sixteen concurrent 32 KiB TCP streams
+    keep the delivery fence and ChannelMux busy while SecureLink repeatedly
+    changes epochs. Run the same scenario for the Python, Linux Swift, and
+    macOS Swift client products against a Python listener.
+    """
+    if runtime_mode == 'python-server-linux-native-client':
+        if not sys.platform.startswith('linux'):
+            pytest.skip('Linux Swift process E2E coverage requires Linux')
+        if not shutil.which('swift'):
+            pytest.skip('Linux Swift process E2E coverage requires swift on PATH')
+    elif runtime_mode == 'python-server-swift-client':
+        _require_macos_swift_host_runner()
+    with secure_link_test_lock():
+        run_case_myudp_delay_loss(
+            MYUDP_DELAY_LOSS_CASES['tc10_full_missed_list_pressure'],
+            tmp_path,
+            case_index=case_index,
+            runtime_mode=runtime_mode,
+            secure_link_args=[
+                '--secure-link', '--secure-link-mode', 'psk', '--secure-link-psk', 'lab-secret',
+                '--compress-layer', '--compress-layer-algo', 'zlib',
+                '--compress-layer-level', '3', '--compress-layer-min-bytes', '64',
+                '--compress-layer-types', 'data,data_frag',
+                '--secure-link-rekey-after-frames', '12',
+            ],
+            arm_loss_after_connected=True,
+        )
+
+
+@pytest.mark.integration
+@pytest.mark.slow
 def test_overlay_e2e_myudp_listener_invalid_sender_expires_before_stale_window(tmp_path: Path) -> None:
     case_index = CASE_INDEX_BASE_MYUDP_STALE
     base_port = _myudp_delay_loss_base_port(case_index)
@@ -14368,9 +14470,31 @@ def test_overlay_e2e_listener_myudp_two_clients_server_restart_reoffers_remote_t
 
 @pytest.mark.integration
 @pytest.mark.slow
-@pytest.mark.parametrize('runtime_mode', ['swift-server-python-client', 'python-server-swift-client'])
-def test_overlay_e2e_mixed_runtime_myudp_secure_link_psk_compress_concurrent_tcp(tmp_path: Path, runtime_mode: str) -> None:
-    _require_macos_swift_host_runner()
+@pytest.mark.parametrize(
+    'runtime_mode',
+    [
+        pytest.param('python-python', id='python-python'),
+        pytest.param('python-server-linux-native-client', id='linux-swift-client'),
+        pytest.param('swift-server-python-client', id='swift-server-python-client'),
+        pytest.param('python-server-swift-client', id='python-server-swift-client'),
+    ],
+)
+def test_overlay_e2e_myudp_secure_link_psk_compress_concurrent_tcp(tmp_path: Path, runtime_mode: str) -> None:
+    """TCP channels survive compressed myUDP rekeys under concurrency.
+
+    The field regression presents as ``DATA`` arriving at a peer before the
+    channel ``OPEN`` (and consequently a ``SERVICE_REJECT NOT_OPEN``).  This
+    covers Python, Linux Swift, and macOS Swift clients against a Python
+    listener while retaining the compression and multi-channel pressure of
+    the deployed overlay.
+    """
+    if runtime_mode == 'python-server-linux-native-client':
+        if not sys.platform.startswith('linux'):
+            pytest.skip('Linux Swift process E2E coverage requires Linux')
+        if not shutil.which('swift'):
+            pytest.skip('Linux Swift process E2E coverage requires swift on PATH')
+    elif runtime_mode != 'python-python':
+        _require_macos_swift_host_runner()
     with secure_link_test_lock():
         case = replace(
             CASES['case04_tcp_over_own_udp_clients_ipv4'],
@@ -14387,6 +14511,12 @@ def test_overlay_e2e_mixed_runtime_myudp_secure_link_psk_compress_concurrent_tcp
                 '--compress-layer-min-bytes', '64',
                 '--compress-layer-types', 'data,data_frag',
             ]
+            if runtime_mode in {'python-python', 'python-server-linux-native-client'}:
+                # Keep every TCP-open/data exchange close to an authenticated
+                # epoch transition.  The deployed pair rekeys continuously
+                # while TUN traffic is active; a small frame threshold makes
+                # the ordering condition reproducible in a bounded E2E run.
+                shared_secure_args += ['--secure-link-rekey-after-frames', '12']
             case, bounce, server_proc, client_proc = _start_case_with_secure_link_args(
                 case,
                 tmp_path,
@@ -14474,6 +14604,36 @@ def test_overlay_e2e_mixed_runtime_myudp_secure_link_psk_compress_concurrent_tcp
                 expected = response_payload(payload)
                 if results[idx] != expected:
                     raise RuntimeError(f'Concurrent TCP channel {idx} mismatch: got={results[idx]!r} expected={expected!r}')
+
+            if runtime_mode == 'python-python':
+                # The field report is a loaded peer eventually recovering at
+                # the lower transport but leaving service traffic stranded.
+                # Prove both sides observed a fresh authenticated epoch, then
+                # open a new TCP channel after that recovery point.  Keep the
+                # peer snapshot in an assertion so a future failure retains
+                # the myUDP retransmit/buffer and delivery-fence backlog
+                # diagnostics that distinguish a lower-level collapse from a
+                # ChannelMux OPEN/DATA ordering fault.
+                recovered_peers = wait_peer_secure_link_rekeys_completed(
+                    client_proc.admin_port or 0,
+                    minimum_count=1,
+                    timeout=12.0,
+                    label='python client under concurrent TCP pressure',
+                    transport='myudp',
+                    authenticated=True,
+                )
+                recovered_row = first_active_secure_link_row(recovered_peers, transport='myudp')
+                recovered_secure = dict(recovered_row.get('secure_link') or {})
+                recovered_myudp = dict(recovered_row.get('myudp') or {})
+                assert int(recovered_secure.get('rekeys_completed_total') or 0) >= 1, recovered_row
+                assert int(recovered_myudp.get('first_pass') or 0) > 0, recovered_row
+                recovery_payload = b'\x21post-rekey-tcp-recovery' * 32
+                wait_probe(
+                    case,
+                    payload=recovery_payload,
+                    expected=response_payload(recovery_payload),
+                    timeout=12.0,
+                )
 
             wait_peer_compress_layer_stats(
                 client_proc.admin_port or 0,

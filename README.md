@@ -1679,16 +1679,16 @@ Current snapshot from `python3 scripts/report_product_traceability.py`:
 
 | Product | Test files | Test defs |
 | --- | ---: | ---: |
-| Python CLI/runtime, including macOS Python | `84` | `1251` |
-| macOS Swift app | `1` | `100` |
-| iOS app/extension | `31` | `243` |
+| Python CLI/runtime, including macOS Python | `84` | `1267` |
+| macOS Swift app | `1` | `101` |
+| iOS app/extension | `31` | `244` |
 
 #### Requirement traceability
 
 | Product | Integration covered | Unit covered | Any covered |
 | --- | ---: | ---: | ---: |
 | Python CLI/runtime, including macOS Python | `82/94 = 87.2%` | `92/94 = 97.9%` | `92/94 = 97.9%` |
-| macOS Swift app | `5/94 = 5.3%` | `13/94 = 13.8%` | `18/94 = 19.1%` |
+| macOS Swift app | `5/94 = 5.3%` | `14/94 = 14.9%` | `19/94 = 20.2%` |
 | iOS app/extension | `10/94 = 10.6%` | `27/94 = 28.7%` | `29/94 = 30.9%` |
 
 #### Architecture traceability

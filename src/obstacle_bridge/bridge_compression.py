@@ -202,6 +202,76 @@ class CompressLayerSession(ISession):
             return None
         return bytes(out)
 
+    def _decode_mux_payload(self, payload: bytes, peer_id: Optional[int]) -> Optional[bytes]:
+        """Return one decompressed mux frame, or ``None`` for a bad frame."""
+        parsed = self._parse_mux_frame(payload)
+        if parsed is None:
+            return bytes(payload)
+        chan_id, proto, counter, mtype, body = parsed
+        if mtype < self._MTYPE_COMPRESSED_FLAG:
+            return bytes(payload)
+        base_mtype = int(mtype - self._MTYPE_COMPRESSED_FLAG)
+        if base_mtype not in self._KNOWN_BASE_MTYPES:
+            self._decompress_fail_total += 1
+            self._add_peer_counter(peer_id, "decompress_fail_total")
+            self._log.warning(
+                "[COMPRESS/RX] unsupported compressed mtype=0x%02X transport=%s peer_id=%r",
+                int(mtype), self._transport_name, peer_id,
+            )
+            self._mark_compression_error()
+            return None
+        decoded = self._safe_decompress(body, self._max_mux_payload)
+        if decoded is None:
+            self._decompress_fail_total += 1
+            self._add_peer_counter(peer_id, "decompress_fail_total")
+            self._log.warning(
+                "[COMPRESS/RX] decode failed mtype=0x%02X transport=%s peer_id=%r in_len=%d cap=%d",
+                int(mtype), self._transport_name, peer_id, len(body), int(self._max_mux_payload),
+            )
+            self._mark_compression_error()
+            return None
+        self._decompress_ok_total += 1
+        self._mark_peer_active(peer_id)
+        self._add_peer_counter(peer_id, "decompress_ok_total")
+        return self._build_mux_frame(chan_id, proto, counter, base_mtype, decoded)
+
+    def _encode_mux_payload(self, payload: bytes, peer_id: Optional[int]) -> bytes:
+        """Apply the negotiated compression policy to one mux frame."""
+        parsed = self._parse_mux_frame(payload)
+        if parsed is None:
+            return bytes(payload)
+        chan_id, proto, counter, mtype, body = parsed
+        stats_peer_id = self._stats_peer_id_for_send(peer_id)
+        level, min_bytes, allowed_mtypes = self._send_policy(stats_peer_id)
+        if (
+            self._algo != "zlib"
+            or not self._peer_send_enabled(stats_peer_id)
+            or mtype >= self._MTYPE_COMPRESSED_FLAG
+            or mtype not in self._KNOWN_BASE_MTYPES
+            or mtype not in allowed_mtypes
+            or len(body) < min_bytes
+        ):
+            return bytes(payload)
+        self._compress_attempts_total += 1
+        self._compress_input_bytes_total += len(body)
+        self._add_peer_counter(stats_peer_id, "compress_attempts_total")
+        self._add_peer_counter(stats_peer_id, "compress_input_bytes_total", len(body))
+        try:
+            compressed = zlib.compress(body, level)
+        except Exception:
+            compressed = b""
+        if not compressed or len(compressed) >= len(body):
+            self._compress_skipped_no_gain_total += 1
+            self._compress_output_bytes_total += len(body)
+            self._add_peer_counter(stats_peer_id, "compress_skipped_no_gain_total")
+            self._add_peer_counter(stats_peer_id, "compress_output_bytes_total", len(body))
+            return bytes(payload)
+        self._compress_applied_total += 1
+        self._compress_output_bytes_total += len(compressed)
+        self._add_peer_counter(stats_peer_id, "compress_applied_total")
+        self._add_peer_counter(stats_peer_id, "compress_output_bytes_total", len(compressed))
+        return self._build_mux_frame(chan_id, proto, counter, int(mtype + self._MTYPE_COMPRESSED_FLAG), compressed)
+
     def _deliver_outer_app(self, payload: bytes, peer_id: Optional[int]) -> None:
         if callable(self._outer_on_app):
             try:
@@ -278,51 +348,19 @@ class CompressLayerSession(ISession):
             self._on_inner_payload_timed(payload, peer_id)
 
     def _on_inner_payload_timed(self, payload: bytes, peer_id: Optional[int] = None) -> None:
-        # The delivery fence encloses ChannelMux. It must not be mistaken for
-        # a mux header merely because its fixed magic happens to be long
-        # enough to parse as one.
-        if DeliveryFenceCodec.decode(payload) is not None:
-            self._deliver_outer_app(payload, peer_id)
+        fenced = DeliveryFenceCodec.decode(payload)
+        if fenced is not None:
+            kind, sequence, body = fenced
+            if kind != DeliveryFenceCodec.KIND_DATA:
+                self._deliver_outer_app(payload, peer_id)
+                return
+            decoded = self._decode_mux_payload(body, peer_id)
+            if decoded is not None:
+                self._deliver_outer_app(DeliveryFenceCodec.encode_data(sequence, decoded), peer_id)
             return
-        parsed = self._parse_mux_frame(payload)
-        if parsed is None:
-            self._deliver_outer_app(payload, peer_id)
-            return
-        chan_id, proto, counter, mtype, body = parsed
-        if mtype < self._MTYPE_COMPRESSED_FLAG:
-            self._deliver_outer_app(payload, peer_id)
-            return
-        base_mtype = int(mtype - self._MTYPE_COMPRESSED_FLAG)
-        if base_mtype not in self._KNOWN_BASE_MTYPES:
-            self._decompress_fail_total += 1
-            self._add_peer_counter(peer_id, "decompress_fail_total")
-            self._log.warning(
-                "[COMPRESS/RX] unsupported compressed mtype=0x%02X transport=%s peer_id=%r",
-                int(mtype),
-                self._transport_name,
-                peer_id,
-            )
-            self._mark_compression_error()
-            return
-        decoded = self._safe_decompress(body, self._max_mux_payload)
-        if decoded is None:
-            self._decompress_fail_total += 1
-            self._add_peer_counter(peer_id, "decompress_fail_total")
-            self._log.warning(
-                "[COMPRESS/RX] decode failed mtype=0x%02X transport=%s peer_id=%r in_len=%d cap=%d",
-                int(mtype),
-                self._transport_name,
-                peer_id,
-                len(body),
-                int(self._max_mux_payload),
-            )
-            self._mark_compression_error()
-            return
-        self._decompress_ok_total += 1
-        self._mark_peer_active(peer_id)
-        self._add_peer_counter(peer_id, "decompress_ok_total")
-        wire = self._build_mux_frame(chan_id, proto, counter, base_mtype, decoded)
-        self._deliver_outer_app(wire, peer_id)
+        decoded = self._decode_mux_payload(payload, peer_id)
+        if decoded is not None:
+            self._deliver_outer_app(decoded, peer_id)
 
     def send_app(self, payload: bytes, peer_id: Optional[int] = None) -> int:
         with bounded_runtime_scope(getattr(self, "_runner_runtime_metric_cb", None), "compression"):
@@ -331,52 +369,15 @@ class CompressLayerSession(ISession):
     def _send_app_timed(self, payload: bytes, peer_id: Optional[int] = None) -> int:
         if self._compression_error_epoch == self._connection_lifecycle_epoch:
             return 0
-        if DeliveryFenceCodec.decode(payload) is not None:
-            sent = self._inner.send_app(payload, peer_id=peer_id)
-            return len(payload) if sent else 0
-        parsed = self._parse_mux_frame(payload)
-        if parsed is None:
-            sent = self._inner.send_app(payload, peer_id=peer_id)
-            return len(payload) if sent else 0
-        chan_id, proto, counter, mtype, body = parsed
-        stats_peer_id = self._stats_peer_id_for_send(peer_id)
-        level, min_bytes, allowed_mtypes = self._send_policy(stats_peer_id)
-        if (
-            self._algo != "zlib"
-            or not self._peer_send_enabled(stats_peer_id)
-            or mtype >= self._MTYPE_COMPRESSED_FLAG
-            or mtype not in self._KNOWN_BASE_MTYPES
-            or mtype not in allowed_mtypes
-            or len(body) < min_bytes
-        ):
-            sent = self._inner.send_app(payload, peer_id=peer_id)
-            return len(payload) if sent else 0
-        self._compress_attempts_total += 1
-        self._compress_input_bytes_total += len(body)
-        self._add_peer_counter(stats_peer_id, "compress_attempts_total")
-        self._add_peer_counter(stats_peer_id, "compress_input_bytes_total", len(body))
-        try:
-            compressed = zlib.compress(body, level)
-        except Exception:
-            compressed = b""
-        if not compressed or len(compressed) >= len(body):
-            self._compress_skipped_no_gain_total += 1
-            self._compress_output_bytes_total += len(body)
-            self._add_peer_counter(stats_peer_id, "compress_skipped_no_gain_total")
-            self._add_peer_counter(stats_peer_id, "compress_output_bytes_total", len(body))
-            sent = self._inner.send_app(payload, peer_id=peer_id)
-            return len(payload) if sent else 0
-        self._compress_applied_total += 1
-        self._compress_output_bytes_total += len(compressed)
-        self._add_peer_counter(stats_peer_id, "compress_applied_total")
-        self._add_peer_counter(stats_peer_id, "compress_output_bytes_total", len(compressed))
-        wire = self._build_mux_frame(
-            chan_id,
-            proto,
-            counter,
-            int(mtype + self._MTYPE_COMPRESSED_FLAG),
-            compressed,
-        )
+        fenced = DeliveryFenceCodec.decode(payload)
+        if fenced is not None:
+            kind, sequence, body = fenced
+            wire = (
+                DeliveryFenceCodec.encode_data(sequence, self._encode_mux_payload(body, peer_id))
+                if kind == DeliveryFenceCodec.KIND_DATA else payload
+            )
+        else:
+            wire = self._encode_mux_payload(payload, peer_id)
         sent = self._inner.send_app(wire, peer_id=peer_id)
         return len(payload) if sent else 0
 
