@@ -267,6 +267,21 @@ jobs:
       - name: Test private Admin worker
         run: pytest -q tests/unit/test_admin_worker.py
 
+      - name: Qualify compressed myUDP loss recovery across Linux products
+        # These cases use fixed, per-case loopback ports and deliberately
+        # saturate one peer.  Keep them in one serial invocation rather than
+        # the parallel broad overlay lane below so their loss schedules remain
+        # deterministic.  Together they cover both new regressions for the
+        # Python client and the packaged Linux Swift client against Python.
+        env:
+          OBSTACLEBRIDGE_LINUX_RUNNER_BINARY: ${{ github.workspace }}/build/linux/ObstacleBridgeLinux
+        run: |
+          pytest -vv --timeout=180 \
+            'tests/integration/test_overlay_e2e.py::test_overlay_e2e_myudp_secure_link_psk_compress_concurrent_tcp[python-python]' \
+            'tests/integration/test_overlay_e2e.py::test_overlay_e2e_myudp_secure_link_psk_compress_concurrent_tcp[linux-swift-client]' \
+            'tests/integration/test_overlay_e2e.py::test_overlay_e2e_myudp_secure_link_compress_tcp_recovers_from_postconnect_missed_list_pressure[linux-python-client]' \
+            'tests/integration/test_overlay_e2e.py::test_overlay_e2e_myudp_secure_link_compress_tcp_recovers_from_postconnect_missed_list_pressure[linux-swift-client]'
+
       - name: Run Linux Swift integration subset
         # These tests own multiple peers and network processes. Four workers
         # keep their lifecycle deadlines reliable on hosted Linux runners.
@@ -604,6 +619,18 @@ jobs:
         run: >
           pytest -vv --timeout=180
           'tests/integration/test_overlay_e2e.py::test_overlay_e2e_myudp_secure_tcp_stream_resumes_unconfirmed_random_bytes[swift-client]'
+
+      - name: Qualify compressed myUDP loss recovery with the macOS Swift client
+        # The packaged HostRunner is the client and Python is the listener.
+        # Run the same two regressions as the Linux lanes serially: their
+        # deliberate post-connect loss schedule owns fixed loopback ports.
+        env:
+          PYTHONPATH: .:src:ios/src
+          OBSTACLEBRIDGE_REUSE_MACOS_BUILD: "1"
+        run: |
+          pytest -vv --timeout=180 \
+            'tests/integration/test_overlay_e2e.py::test_overlay_e2e_myudp_secure_link_psk_compress_concurrent_tcp[python-server-swift-client]' \
+            'tests/integration/test_overlay_e2e.py::test_overlay_e2e_myudp_secure_link_compress_tcp_recovers_from_postconnect_missed_list_pressure[macos-swift-client]'
 
       - name: Qualify every SwiftPM concurrency owner with Thread Sanitizer
         # This exercises every executable/library test target that SwiftPM can

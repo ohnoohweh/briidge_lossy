@@ -462,6 +462,7 @@ REQ-AUT-009:
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_tcp_secure_link_psk_reconnects_with_fresh_session
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_tcp_secure_link_psk_authenticated_failure_recovers_with_reconnect
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_myudp_secure_link_psk_transport_outage_with_live_tcp_backlog_reauthenticates_cleanly
+    - tests/integration/test_overlay_e2e.py::test_overlay_e2e_myudp_secure_link_psk_compress_concurrent_tcp
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_ws_secure_link_psk_reconnect_drops_stale_buffered_old_session_data
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_ws_secure_link_psk_listener_two_clients_peer_traffic_stats_are_scoped
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_myudp_secure_link_psk_recovery_after_prior_time_threshold_rekey_reports_fresh_authentication
@@ -1719,6 +1720,8 @@ REQ-MYU-002:
   # the retired SessionCodec fixture is intentionally absent.
   integration_tests:
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_myudp_delay_loss
+    - tests/integration/test_overlay_e2e.py::test_overlay_e2e_myudp_secure_link_psk_compress_concurrent_tcp
+    - tests/integration/test_overlay_e2e.py::test_overlay_e2e_myudp_secure_link_compress_tcp_recovers_from_postconnect_missed_list_pressure
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_myudp_secure_tcp_stream_resumes_unconfirmed_random_bytes
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_python_peer_linux_swift_myudp_runtime_probe_recovers_repeated_dropped_application_data
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_python_peer_linux_swift_myudp_runtime_probe_reassembles_reordered_reply
