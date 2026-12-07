@@ -938,9 +938,7 @@ final class ObstacleBridgeUdpOverlayTransportOwner: @unchecked Sendable {
         }
         do {
             let snapshot = try overlayRuntime.handleRetransmitTimerTick(nowNS: monotonicNowNS(), sendPortPresent: currentPeerAddress != nil)
-            for frame in snapshot.emittedFrames {
-                sendDatagram(frame)
-            }
+            sendDatagramsYielding(snapshot.emittedFrames)
         } catch {
             eventSink?("udp_overlay_retransmit_timer_failed", ["error": error.localizedDescription])
         }
@@ -1061,9 +1059,7 @@ final class ObstacleBridgeUdpOverlayTransportOwner: @unchecked Sendable {
                     sendPortPresent: currentPeerAddress != nil,
                     flushEchoNS: currentEchoNS(nowNS)
                 )
-                for emitted in snapshot.emittedFrames {
-                    sendDatagram(emitted)
-                }
+                sendDatagramsYielding(snapshot.emittedFrames)
                 if snapshot.controlShouldEmit {
                     let outbound = try overlayRuntime.buildOutboundControl(nowNS: nowNS, echoNS: currentEchoNS(nowNS))
                     sendDatagram(outbound.frame)
@@ -1738,9 +1734,7 @@ final class ObstacleBridgeUdpOverlayTransportOwner: @unchecked Sendable {
                     nowNS: nowNS,
                     echoNS: self.currentEchoNS(nowNS)
                 )
-                for frame in snapshot.frames {
-                    self.sendDatagram(frame)
-                }
+                self.sendDatagramsYielding(snapshot.frames)
             } catch {
                 self.eventSink?("udp_overlay_send_payload_failed", ["error": error.localizedDescription])
             }
@@ -1765,6 +1759,28 @@ final class ObstacleBridgeUdpOverlayTransportOwner: @unchecked Sendable {
                     }
                 }
             }
+        }
+    }
+
+    // OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_overlay_e2e_myudp_secure_link_compress_tcp_recovers_from_postconnect_missed_list_pressure
+    /// Keep a loss-recovery burst from monopolizing the serialized socket
+    /// queue.  myUDP can legitimately produce hundreds of retransmission
+    /// datagrams after a missed-list report.  Sending all of them in one
+    /// queue turn delays the read source that carries the peer's CONTROL
+    /// acknowledgements, turning transient loss into a TCP service timeout.
+    ///
+    /// The Core has already retained these datagrams' plaintext records for
+    /// reliable recovery; this only provides the same bounded, cooperative
+    /// egress scheduling used by the Python transport owner.
+    private func sendDatagramsYielding(_ packets: [Data], start: Int = 0) {
+        guard start < packets.count else { return }
+        let end = min(start + 32, packets.count)
+        for index in start..<end {
+            sendDatagram(packets[index])
+        }
+        guard end < packets.count else { return }
+        queue.async { [weak self] in
+            self?.sendDatagramsYielding(packets, start: end)
         }
     }
 
