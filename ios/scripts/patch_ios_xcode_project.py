@@ -1163,6 +1163,39 @@ def strip_legacy_ipserver_python_support(text: str) -> str:
     return text
 
 
+def normalize_ipserver_target_build_phases(text: str) -> str:
+    """Keep the extension target's phase references separate from file refs.
+
+    Briefcase projects are patched in place.  A project produced by an older
+    patcher can already contain the IPServer target with its product file
+    reference in ``buildPhases``.  Xcode 26 rejects that graph while loading
+    the project (``PBXFileReference buildPhase``) before it can compile the
+    target.  Rebuild this small, fixed phase list on every patch pass rather
+    than treating the presence of the target as proof that its graph is valid.
+    """
+
+    pattern = re.compile(
+        r"(?P<head>\t\t71C200000000000000000060 /\* IPServer \*/ = \{\n"
+        r"\t\t\tisa = PBXNativeTarget;\n"
+        r"\t\t\tbuildConfigurationList = 71C2000000000000000000B0 /\* Build configuration list for PBXNativeTarget \"IPServer\" \*/;\n"
+        r"\t\t\tbuildPhases = \(\n)"
+        r".*?"
+        r"(?P<tail>\t\t\t\);)",
+        flags=re.DOTALL,
+    )
+    replacement = (
+        r"\g<head>"
+        "\t\t\t\t71C200000000000000000080 /* Sources */,\n"
+        "\t\t\t\t71C200000000000000000040 /* Frameworks */,\n"
+        "\t\t\t\t71C200000000000000000070 /* Resources */,\n"
+        r"\g<tail>"
+    )
+    patched, count = pattern.subn(replacement, text, count=1)
+    if count != 1:
+        raise ValueError("IPServer native target build phases block not found")
+    return patched
+
+
 def patch_ipserver_target(text: str) -> str:
     text = strip_legacy_ipserver_python_support(text)
     text = text.replace("AppProxyProvider.swift", "PacketTunnelProvider.swift")
@@ -1431,7 +1464,7 @@ def patch_ipserver_target(text: str) -> str:
         "\t\t\tdefaultConfigurationName = Release;\n"
         "\t\t};\n",
     )
-    return text
+    return normalize_ipserver_target_build_phases(text)
 
 
 def patch_pbxproj_text(text: str) -> str:

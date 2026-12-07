@@ -238,6 +238,27 @@ def test_patch_pbxproj_text_injects_extension_target() -> None:
     assert "NetworkExtension.framework in Sources" not in patched
     assert "71C400000000000000000003 /* NetworkExtension.framework in App Frameworks */" in patched
     assert "Embed App Extensions" in patched
+
+
+def test_patch_pbxproj_text_repairs_stale_ipserver_file_reference_in_build_phases() -> None:
+    patched = patch_pbxproj_text(BASELINE_PROJECT)
+    stale = patched.replace(
+        "\t\t\t\t71C200000000000000000080 /* Sources */,\n",
+        "\t\t\t\t71C200000000000000000031 /* IPServer.appex */,\n",
+        1,
+    )
+
+    repaired = patch_pbxproj_text(stale)
+
+    assert_native_target_build_phases_are_build_phases(repaired)
+    ipserver_target = re.search(
+        r"71C200000000000000000060 /\* IPServer \*/ = \{.*?"
+        r"buildPhases = \(\n(?P<phases>.*?)\t\t\t\);",
+        repaired,
+        flags=re.DOTALL,
+    )
+    assert ipserver_target is not None
+    assert "71C200000000000000000031 /* IPServer.appex */" not in ipserver_target.group("phases")
     assert "GeneratedSources/IPServer/PacketTunnelProvider.swift" in patched
     assert "native/IPServer/IPServer.entitlements" in patched
     assert "swift/Sources/ObstacleBridgeAppleShared/ObstacleBridgeNativeCrypto.swift" in patched
