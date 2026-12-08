@@ -325,11 +325,24 @@ struct ObstacleBridgeCryptoTests {
         )
 
         let retransmission = try engine.receiveWire(control, nowNanoseconds: 3)
-        let retransmittedCounters = try retransmission.outboundDatagrams.flatMap {
+        var retransmittedCounters = try retransmission.outboundDatagrams.flatMap {
             try ObstacleBridgeMyUDPCodec.decodeDataChunks($0).chunks.map(\.counter)
         }
+        // CONTROL starts one bounded batch synchronously.  The periodic
+        // reported-missing sweep must then drain the tail before it wraps to
+        // the head again; keep the sweep at the immediate timestamp so the
+        // independent unconfirmed sweep cannot add eligible duplicates.
+        #expect(retransmittedCounters == Array(missing.prefix(ObstacleBridgeMyUDPPeerEngine.retransmissionSweepBatchSize)))
+        while retransmittedCounters.count < missing.count {
+            let sweep = try engine.retransmit(nowNanoseconds: 3)
+            let counters = try sweep.outboundDatagrams.flatMap {
+                try ObstacleBridgeMyUDPCodec.decodeDataChunks($0).chunks.map(\.counter)
+            }
+            #expect(counters.count <= ObstacleBridgeMyUDPPeerEngine.retransmissionSweepBatchSize)
+            retransmittedCounters.append(contentsOf: counters)
+        }
         #expect(retransmittedCounters == missing)
-        #expect(retransmission.outboundDatagrams.count == 12)
+        #expect(retransmission.outboundDatagrams.count == 1)
         #expect(retransmission.outboundDatagrams.allSatisfy {
             (try? ObstacleBridgeMyUDPCodec.decodeDataChunks($0).chunks.count) ?? 0 <= ObstacleBridgeMyUDPCodec.maximumBatchRecords
         })

@@ -1571,14 +1571,14 @@ class PeerProtocol(asyncio.DatagramProtocol):
             use_first_tx_when_no_retx=False,
         )
 
-    def _retx_sweep_reported_missing(self) -> None:
+    def _retx_sweep_reported_missing(self, limit: int = RETRANSMIT_SWEEP_BATCH_SIZE) -> int:
         if self.send_port is None:
             self._reported_missing_sweep_pending.clear()
-            return
+            return 0
         s = self.session
         if not s.peer_reported_missing:
             self._reported_missing_sweep_pending.clear()
-            return
+            return 0
         missing_counters = sorted(cnt for cnt in s.peer_reported_missing if cnt in s.send_buf and cnt != 0)
         s.peer_reported_missing.intersection_update(missing_counters)
         if not self._reported_missing_sweep_pending:
@@ -1589,7 +1589,7 @@ class PeerProtocol(asyncio.DatagramProtocol):
         )
         counters = [
             self._reported_missing_sweep_pending.popleft()
-            for _ in range(min(RETRANSMIT_SWEEP_BATCH_SIZE, len(self._reported_missing_sweep_pending)))
+            for _ in range(min(max(0, limit), len(self._reported_missing_sweep_pending)))
         ]
         self._retransmit_counters(
             counters,
@@ -1597,8 +1597,13 @@ class PeerProtocol(asyncio.DatagramProtocol):
             window_ns=self._retrans_window_ns(PERSISTENT_MISSING_RETRANS_MULTIPLIER),
             use_first_tx_when_no_retx=True,
         )
+        return len(counters)
 
-    def _retx_sweep_unconfirmed(self) -> None:
+    def _retx_sweep_unconfirmed(self, limit: int = RETRANSMIT_SWEEP_BATCH_SIZE) -> None:
+        # The combined timer gave its whole bounded budget to reported loss.
+        # Do not enqueue a zero-budget continuation that would bypass it.
+        if limit <= 0:
+            return
         if self.send_port is None:
             self._unconfirmed_sweep_pending.clear()
             return
@@ -1610,7 +1615,7 @@ class PeerProtocol(asyncio.DatagramProtocol):
             self._unconfirmed_sweep_pending.extend(s.send_buf.keys())
         counters = [
             self._unconfirmed_sweep_pending.popleft()
-            for _ in range(min(RETRANSMIT_SWEEP_BATCH_SIZE, len(self._unconfirmed_sweep_pending)))
+            for _ in range(min(max(0, limit), len(self._unconfirmed_sweep_pending)))
         ]
         self._retransmit_counters(
             counters,
@@ -1959,9 +1964,9 @@ class PeerProtocol(asyncio.DatagramProtocol):
             while True:
                 await asyncio.sleep(RETRANSMIT_UNCONFIRMED_MS / 1000.0)
                 with bounded_runtime_scope(getattr(self.session, "_runner_runtime_metric_cb", None), "retransmit_reported_missing"):
-                    self._retx_sweep_reported_missing()
+                    reported_count = self._retx_sweep_reported_missing()
                 with bounded_runtime_scope(getattr(self.session, "_runner_runtime_metric_cb", None), "retransmit_unconfirmed"):
-                    self._retx_sweep_unconfirmed()
+                    self._retx_sweep_unconfirmed(RETRANSMIT_SWEEP_BATCH_SIZE - reported_count)
         except asyncio.CancelledError:
             return
 

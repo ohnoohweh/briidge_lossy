@@ -1090,7 +1090,12 @@ public final class ObstacleBridgeMyUDPPeerEngine {
         let reported = sender.retransmit(candidates: nextReportedMissingSweepCandidates(), nowNanoseconds: nowNanoseconds, windowNanoseconds: reportedWindow, useFirstTransmitWhenNoRetransmission: true)
         ObstacleBridgeRuntimeMetrics.shared.record(.retransmitReportedMissing, durationNS: DispatchTime.now().uptimeNanoseconds &- reportedStarted)
         let unconfirmedStarted = DispatchTime.now().uptimeNanoseconds
-        let unconfirmed = sender.retransmit(candidates: nextUnconfirmedSweepCandidates(), nowNanoseconds: nowNanoseconds, windowNanoseconds: unconfirmedWindow, useFirstTransmitWhenNoRetransmission: true)
+        // A timer callback owns one recovery budget across both policies. A
+        // reported-loss sweep gets first claim; timeout recovery uses only the
+        // remainder, preventing one callback from turning two bounded sweeps
+        // into a 64-record burst.
+        let unconfirmedBudget = max(0, Self.retransmissionSweepBatchSize - reported.count)
+        let unconfirmed = sender.retransmit(candidates: nextUnconfirmedSweepCandidates(limit: unconfirmedBudget), nowNanoseconds: nowNanoseconds, windowNanoseconds: unconfirmedWindow, useFirstTransmitWhenNoRetransmission: true)
         ObstacleBridgeRuntimeMetrics.shared.record(.retransmitUnconfirmed, durationNS: DispatchTime.now().uptimeNanoseconds &- unconfirmedStarted)
         let chunks = reported + unconfirmed
         let echo = ObstacleBridgeMyUDPEchoPolicy.echoedNanoseconds(nowNanoseconds: nowNanoseconds, lastReceivedTransmitNanoseconds: receiver.heartbeat.lastReceivedTransmitNanoseconds, lastReceivedWallNanoseconds: receiver.heartbeat.lastReceivedWallNanoseconds)
@@ -1130,8 +1135,13 @@ public final class ObstacleBridgeMyUDPPeerEngine {
             // immediately, but only with one bounded batch. The remaining
             // counters are retained by the sender ledger and drained by the
             // periodic reported-missing sweep below.
-            reportedMissingSweepPending = sender.peerReportedMissing
-            let chunks = sender.retransmit(candidates: Array(control.missing.prefix(Self.retransmissionSweepBatchSize)), nowNanoseconds: nowNanoseconds, windowNanoseconds: retransmissionWindow(rttEstimateMilliseconds: receiver.heartbeat.rttEstimateMilliseconds, multiplier: 1), useFirstTransmitWhenNoRetransmission: false)
+            let immediateCandidates = Array(sender.peerReportedMissing.prefix(Self.retransmissionSweepBatchSize))
+            // Mirror the Python owner's pending tail: the immediate batch has
+            // already been offered to the ledger, so a timer sweep must start
+            // with the remaining reported losses rather than retrying that
+            // same head before the tail has had a chance to run.
+            reportedMissingSweepPending = Array(sender.peerReportedMissing.dropFirst(immediateCandidates.count))
+            let chunks = sender.retransmit(candidates: immediateCandidates, nowNanoseconds: nowNanoseconds, windowNanoseconds: retransmissionWindow(rttEstimateMilliseconds: receiver.heartbeat.rttEstimateMilliseconds, multiplier: 1), useFirstTransmitWhenNoRetransmission: false)
             let echo = ObstacleBridgeMyUDPEchoPolicy.echoedNanoseconds(nowNanoseconds: nowNanoseconds, lastReceivedTransmitNanoseconds: receiver.heartbeat.lastReceivedTransmitNanoseconds, lastReceivedWallNanoseconds: receiver.heartbeat.lastReceivedWallNanoseconds)
             let retransmission = try encodeDataDatagrams(chunks, transmittedNanoseconds: nowNanoseconds, echoedNanoseconds: echo)
             let queued = try flush(nowNanoseconds: nowNanoseconds)
@@ -1161,14 +1171,14 @@ public final class ObstacleBridgeMyUDPPeerEngine {
         return candidates
     }
 
-    private func nextUnconfirmedSweepCandidates() -> [UInt16] {
+    private func nextUnconfirmedSweepCandidates(limit: Int = retransmissionSweepBatchSize) -> [UInt16] {
         let outstanding = sender.outstandingCounters
         let outstandingSet = Set(outstanding)
         unconfirmedSweepPending.removeAll { !outstandingSet.contains($0) }
         if unconfirmedSweepPending.isEmpty {
             unconfirmedSweepPending = outstanding
         }
-        let count = min(Self.retransmissionSweepBatchSize, unconfirmedSweepPending.count)
+        let count = min(max(0, limit), unconfirmedSweepPending.count)
         let candidates = Array(unconfirmedSweepPending.prefix(count))
         unconfirmedSweepPending.removeFirst(count)
         return candidates
