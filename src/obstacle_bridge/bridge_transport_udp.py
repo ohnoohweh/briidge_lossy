@@ -1612,7 +1612,14 @@ class PeerProtocol(asyncio.DatagramProtocol):
             self._unconfirmed_sweep_pending.clear()
             return
         if not self._unconfirmed_sweep_pending:
-            self._unconfirmed_sweep_pending.extend(s.send_buf.keys())
+            # Reported loss has its own bounded lane.  Do not spend the
+            # unconfirmed lane on those same counters: doing so only retries
+            # the loss-report head twice and can indefinitely defer fresh
+            # SecureLink rekey/control records queued behind it.
+            self._unconfirmed_sweep_pending.extend(
+                counter for counter in s.send_buf
+                if counter not in s.peer_reported_missing
+            )
         counters = [
             self._unconfirmed_sweep_pending.popleft()
             for _ in range(min(max(0, limit), len(self._unconfirmed_sweep_pending)))

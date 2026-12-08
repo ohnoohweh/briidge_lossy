@@ -621,6 +621,8 @@ def test_swift_myudp_missed_list_recovery_is_bounded_in_shared_core() -> None:
     assert "nextReportedMissingSweepCandidates(limit:" in core
     assert "let unconfirmedBudget = max(0, Self.retransmissionSweepBatchSize - reported.count)" in core
     assert "nextUnconfirmedSweepCandidates(limit: unconfirmedBudget)" in core
+    assert "let reportedMissing = Set(sender.peerReportedMissing)" in core
+    assert "sender.outstandingCounters.filter { !reportedMissing.contains($0) }" in core
     assert "reportedMissingSweepPending = Array(sender.peerReportedMissing.dropFirst(immediateCandidates.count))" in core
     tcp_runtime = (CORE_SWIFT_DIR / "ObstacleBridgeChannelMuxTcpRuntime.swift").read_text(encoding="utf-8")
     assert "guard acceptingEnabled else" in tcp_runtime

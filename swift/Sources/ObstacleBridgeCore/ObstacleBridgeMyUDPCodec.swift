@@ -1178,7 +1178,11 @@ public final class ObstacleBridgeMyUDPPeerEngine {
     }
 
     private func nextUnconfirmedSweepCandidates(limit: Int = retransmissionSweepBatchSize) -> [UInt16] {
-        let outstanding = sender.outstandingCounters
+        // Reported loss has its own bounded lane.  The unconfirmed lane must
+        // select distinct outstanding counters so persistent loss cannot use
+        // both quotas and starve fresh SecureLink rekey/control records.
+        let reportedMissing = Set(sender.peerReportedMissing)
+        let outstanding = sender.outstandingCounters.filter { !reportedMissing.contains($0) }
         let outstandingSet = Set(outstanding)
         unconfirmedSweepPending.removeAll { !outstandingSet.contains($0) }
         if unconfirmedSweepPending.isEmpty {

@@ -347,6 +347,26 @@ struct ObstacleBridgeCryptoTests {
             (try? ObstacleBridgeMyUDPCodec.decodeDataChunks($0).chunks.count) ?? 0 <= ObstacleBridgeMyUDPCodec.maximumBatchRecords
         })
     }
+    @Test func myudpCoreRecoveryReservesUnconfirmedQuotaForCountersOutsideReportedLoss() throws {
+        let engine = ObstacleBridgeMyUDPPeerEngine(maximumInFlight: 64)
+        for counter in 1...48 {
+            try engine.enqueueApplicationRecord(Data([UInt8(truncatingIfNeeded: counter)]), nowNanoseconds: 1)
+        }
+        _ = try engine.flush(nowNanoseconds: 1)
+        let missing = (1...32).map(UInt16.init)
+        let control = try ObstacleBridgeMyUDPCodec.encodeControl(
+            lastInOrder: 0, highestReceived: 32, missing: missing, transmittedNanoseconds: 2
+        )
+        _ = try engine.receiveWire(control, nowNanoseconds: 3)
+
+        // Reported counters use their lane; the reserved timeout lane must
+        // instead offer the newer counters that can carry a rekey/control.
+        let sweep = try engine.retransmit(nowNanoseconds: 3)
+        let counters = try sweep.outboundDatagrams.flatMap {
+            try ObstacleBridgeMyUDPCodec.decodeDataChunks($0).chunks.map(\.counter)
+        }
+        #expect(counters == Array(33...48).map(UInt16.init))
+    }
     @Test func myudpCorePeerRegistryIsolatesEpochsAndWithdrawals() throws {
         let registry = ObstacleBridgeMyUDPPeerRegistry()
         let old = ObstacleBridgeMyUDPPeerRegistry.PeerKey(identity: "peer", epoch: 1)
