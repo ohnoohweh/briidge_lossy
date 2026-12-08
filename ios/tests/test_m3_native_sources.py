@@ -629,6 +629,15 @@ def test_swift_myudp_missed_list_recovery_is_bounded_in_shared_core() -> None:
     assert "Local TCP admission is independent of momentary overlay readiness" in tcp_runtime
 
 
+def test_apple_myudp_egress_retains_recoverable_socket_pressure_in_fifo() -> None:
+    owner = (SHARED_NATIVE_DIR / "ObstacleBridgeUdpOverlayTransportOwner.swift").read_text(encoding="utf-8")
+    assert "private let pendingOutboundDatagrams = ObstacleBridgeBoundedDataFIFO" in owner
+    assert "private func drainPendingOutboundDatagrams()" in owner
+    assert "drainPendingOutboundDatagrams()" in owner
+    assert "err == EAGAIN || err == EWOULDBLOCK || err == ENOBUFS" in owner
+    assert "enqueueDeferredDatagram(packet, reason: \"would_block\")" in owner
+
+
 def test_swift_websocket_reconnect_retains_logical_epoch_before_new_task() -> None:
     owner = (SHARED_NATIVE_DIR / "ObstacleBridgeWebSocketOverlayTransportOwner.swift").read_text(encoding="utf-8")
     reconnect_function = owner.index("    func requestTransportReconnect()")

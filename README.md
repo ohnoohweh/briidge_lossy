@@ -1683,7 +1683,7 @@ Current snapshot from `python3 scripts/report_product_traceability.py`:
 | --- | ---: | ---: |
 | Python CLI/runtime, including macOS Python | `84` | `1269` |
 | macOS Swift app | `1` | `102` |
-| iOS app/extension | `31` | `245` |
+| iOS app/extension | `31` | `246` |
 
 #### Requirement traceability
 
