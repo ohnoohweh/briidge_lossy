@@ -176,15 +176,16 @@ class MyUdpProcessingReproTests(unittest.IsolatedAsyncioTestCase):
         self.session.peer_reported_missing.update(range(1, 66))
         batches: list[list[int]] = []
         self.peer_proto._retransmit_counters = lambda counters, **_kwargs: batches.append(list(counters))  # type: ignore[method-assign]
+        self.peer_proto._schedule_unconfirmed_sweep = lambda: None  # type: ignore[method-assign]
 
         # Emulate the pending tail left after CONTROL sent its immediate
         # 1...32 batch without scheduling unrelated continuation callbacks.
         self.peer_proto._reported_missing_sweep_pending = deque(range(33, 66))
-        reported_count = self.peer_proto._retx_sweep_reported_missing()
+        reported_count = self.peer_proto._retx_sweep_reported_missing(16)
         self.peer_proto._retx_sweep_unconfirmed(32 - reported_count)
 
-        self.assertEqual(reported_count, 32)
-        self.assertEqual(batches, [list(range(33, 65))])
+        self.assertEqual(reported_count, 16)
+        self.assertEqual(batches, [list(range(33, 49)), list(range(1, 17))])
 
     async def test_malformed_stream_record_is_counted_and_not_delivered(self) -> None:
         malformed = _batch_frame(self.proto, [StreamChunk(1, b"\x00\x01\x00\x00")])

@@ -618,7 +618,7 @@ def test_swift_tun_reconnect_open_replay_is_owned_by_udp_and_linux_runtime() -> 
 def test_swift_myudp_missed_list_recovery_is_bounded_in_shared_core() -> None:
     core = (CORE_SWIFT_DIR / "ObstacleBridgeMyUDPCodec.swift").read_text(encoding="utf-8")
     assert "public static let retransmissionSweepBatchSize = 32" in core
-    assert "nextReportedMissingSweepCandidates()" in core
+    assert "nextReportedMissingSweepCandidates(limit:" in core
     assert "let unconfirmedBudget = max(0, Self.retransmissionSweepBatchSize - reported.count)" in core
     assert "nextUnconfirmedSweepCandidates(limit: unconfirmedBudget)" in core
     assert "reportedMissingSweepPending = Array(sender.peerReportedMissing.dropFirst(immediateCandidates.count))" in core

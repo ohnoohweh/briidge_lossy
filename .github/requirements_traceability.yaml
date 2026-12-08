@@ -9,7 +9,8 @@
 # address ranges rather than live deployment endpoints.
 REQ-OVL-001:
   # The myUDP reference peer drains the client's CONTROL/IDLE acknowledgement;
-  # repeated-loss recovery has a subprocess-bounded initial receive window.
+  # repeated-loss recovery has a subprocess-bounded initial receive window and
+  # its shared timer budget preserves unconfirmed SecureLink rekey/control work.
   # The shared basic catalog is also run as Python/Python and Python/Linux-native
   # processes, with live native /api/connections byte counters asserted.
   # Its focused native myUDP pressure case reads listener readiness from the

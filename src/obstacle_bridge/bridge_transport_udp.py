@@ -1963,8 +1963,14 @@ class PeerProtocol(asyncio.DatagramProtocol):
         try:
             while True:
                 await asyncio.sleep(RETRANSMIT_UNCONFIRMED_MS / 1000.0)
+                # Keep a persistent CONTROL missing list from starving timeout
+                # recovery, which also carries fresh SecureLink rekey/control
+                # frames. Both policies share one bounded timer-turn budget.
+                reported_limit = RETRANSMIT_SWEEP_BATCH_SIZE
+                if self.session.peer_reported_missing and self.session.send_buf:
+                    reported_limit //= 2
                 with bounded_runtime_scope(getattr(self.session, "_runner_runtime_metric_cb", None), "retransmit_reported_missing"):
-                    reported_count = self._retx_sweep_reported_missing()
+                    reported_count = self._retx_sweep_reported_missing(reported_limit)
                 with bounded_runtime_scope(getattr(self.session, "_runner_runtime_metric_cb", None), "retransmit_unconfirmed"):
                     self._retx_sweep_unconfirmed(RETRANSMIT_SWEEP_BATCH_SIZE - reported_count)
         except asyncio.CancelledError:

@@ -1086,14 +1086,20 @@ public final class ObstacleBridgeMyUDPPeerEngine {
     public func retransmit(nowNanoseconds: UInt64, retransmissionWindowNanoseconds: UInt64? = nil) throws -> Effect {
         let reportedWindow = retransmissionWindowNanoseconds ?? retransmissionWindow(rttEstimateMilliseconds: receiver.heartbeat.rttEstimateMilliseconds, multiplier: 1)
         let unconfirmedWindow = retransmissionWindowNanoseconds ?? retransmissionWindow(rttEstimateMilliseconds: receiver.heartbeat.rttEstimateMilliseconds, multiplier: 1.5)
+        // Persistent reported loss must not starve timeout recovery. The latter
+        // carries new SecureLink rekey/control frames that may be required to
+        // clear the reported-loss state itself, so reserve half of this timer
+        // turn whenever both policies have outstanding work.
+        let reserveForUnconfirmed = !sender.peerReportedMissing.isEmpty && !sender.outstandingCounters.isEmpty
+            ? Self.retransmissionSweepBatchSize / 2 : 0
         let reportedStarted = DispatchTime.now().uptimeNanoseconds
-        let reported = sender.retransmit(candidates: nextReportedMissingSweepCandidates(), nowNanoseconds: nowNanoseconds, windowNanoseconds: reportedWindow, useFirstTransmitWhenNoRetransmission: true)
+        let reported = sender.retransmit(candidates: nextReportedMissingSweepCandidates(limit: Self.retransmissionSweepBatchSize - reserveForUnconfirmed), nowNanoseconds: nowNanoseconds, windowNanoseconds: reportedWindow, useFirstTransmitWhenNoRetransmission: true)
         ObstacleBridgeRuntimeMetrics.shared.record(.retransmitReportedMissing, durationNS: DispatchTime.now().uptimeNanoseconds &- reportedStarted)
         let unconfirmedStarted = DispatchTime.now().uptimeNanoseconds
-        // A timer callback owns one recovery budget across both policies. A
-        // reported-loss sweep gets first claim; timeout recovery uses only the
-        // remainder, preventing one callback from turning two bounded sweeps
-        // into a 64-record burst.
+        // A timer callback owns one recovery budget across both policies. The
+        // reservation above keeps either recovery class from starving the
+        // other while preventing two bounded sweeps becoming a 64-record
+        // burst.
         let unconfirmedBudget = max(0, Self.retransmissionSweepBatchSize - reported.count)
         let unconfirmed = sender.retransmit(candidates: nextUnconfirmedSweepCandidates(limit: unconfirmedBudget), nowNanoseconds: nowNanoseconds, windowNanoseconds: unconfirmedWindow, useFirstTransmitWhenNoRetransmission: true)
         ObstacleBridgeRuntimeMetrics.shared.record(.retransmitUnconfirmed, durationNS: DispatchTime.now().uptimeNanoseconds &- unconfirmedStarted)
@@ -1159,13 +1165,13 @@ public final class ObstacleBridgeMyUDPPeerEngine {
         max(1, UInt64(max(0, rttEstimateMilliseconds) * 1_000_000 * multiplier))
     }
 
-    private func nextReportedMissingSweepCandidates() -> [UInt16] {
+    private func nextReportedMissingSweepCandidates(limit: Int = retransmissionSweepBatchSize) -> [UInt16] {
         let outstanding = Set(sender.outstandingCounters)
         reportedMissingSweepPending.removeAll { !outstanding.contains($0) || !sender.peerReportedMissing.contains($0) }
         if reportedMissingSweepPending.isEmpty {
             reportedMissingSweepPending = sender.peerReportedMissing.filter { outstanding.contains($0) }
         }
-        let count = min(Self.retransmissionSweepBatchSize, reportedMissingSweepPending.count)
+        let count = min(max(0, limit), reportedMissingSweepPending.count)
         let candidates = Array(reportedMissingSweepPending.prefix(count))
         reportedMissingSweepPending.removeFirst(count)
         return candidates
