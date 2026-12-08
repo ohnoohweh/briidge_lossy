@@ -77,6 +77,7 @@ LOCALHOST_TLS_FIXTURES = materialize_localhost_tls_fixture_set(Path(_LOCALHOST_T
 
 from obstacle_bridge.bridge import (
     ChaCha20Poly1305,
+    ChannelMux,
     CONTROL_MAX_MISSED,
     MyUDP2BatchCodec,
     StreamChunk,
@@ -10235,6 +10236,113 @@ def test_overlay_e2e_myudp_delay_loss(case_name: str, tmp_path: Path) -> None:
         tmp_path,
         CASE_INDEX_BASE_MYUDP_DELAY_LOSS + list(MYUDP_DELAY_LOSS_CASES.keys()).index(case_name),
     )
+
+
+class _MuxWireRelaySession:
+    """Minimal connected Python session used to relay exact ChannelMux bytes.
+
+    The MyUDP reliability layer is deliberately outside this helper: the
+    regression is at the mux/overlay boundary after MyUDP has delivered a
+    record.  Keeping the relay byte-for-byte makes the failing sequence small
+    enough to diagnose while still exercising two independent Python muxes.
+    """
+
+    def __init__(self) -> None:
+        self.sent: list[tuple[bytes, Optional[int]]] = []
+
+    def is_connected(self) -> bool:
+        return True
+
+    def send_app(self, payload: bytes, peer_id: Optional[int] = None) -> int:
+        self.sent.append((bytes(payload), peer_id))
+        return len(payload)
+
+    def get_max_app_payload_size(self) -> int:
+        return 65535
+
+    def get_connection_layers_snapshot(self) -> list[dict[str, object]]:
+        return [{"connected": True, "app_ready": True, "transport": "myudp"}]
+
+    def set_on_app_payload(self, _callback: Callable[..., object]) -> None:
+        pass
+
+    def set_on_peer_disconnect(self, _callback: Callable[..., object]) -> None:
+        pass
+
+
+@pytest.mark.integration
+def test_overlay_e2e_python_myudp_tun_reopen_keeps_peer_data_counter_contiguous() -> None:
+    """Reproduce the deployed Python→myUDP→Python TUN/TCP starvation edge.
+
+    A listener has already emitted TUN DATA to one authenticated peer.  It
+    subsequently re-announces that peer's retained TUN OPEN after a one-way
+    traffic interval.  The receiving Python peer sees the counter-zero OPEN,
+    then must accept the next DATA; otherwise TCP clients behind the TUN time
+    out even though the MyUDP transport remains connected.
+    """
+    loop = asyncio.new_event_loop()
+    sender_session = _MuxWireRelaySession()
+    receiver_session = _MuxWireRelaySession()
+    sender = ChannelMux(sender_session, loop)
+    receiver = ChannelMux(receiver_session, loop)
+    peer_id = 30
+    chan_id = 1
+    delivered: list[bytes] = []
+    receiver._rx_tun = lambda _chan, mtype, body, peer_id=None: (  # type: ignore[method-assign]
+        delivered.append(bytes(body)) if mtype == ChannelMux.MType.DATA else None
+    )
+    try:
+        spec = ChannelMux.ServiceSpec(
+            svc_id=1,
+            l_proto="tun",
+            l_bind="obtun-server",
+            l_port=1600,
+            r_proto="tun",
+            r_host="obtun-client",
+            r_port=1600,
+        )
+        # The deployed failure is a shared listener: its configured channel
+        # has owner 0, but its active child binding sends DATA to peer_id.
+        svc_key = ("local", 0, spec.svc_id)
+        dev = ChannelMux.TunDevice(
+            fd=-1,
+            ifname="obtun-server",
+            mtu=1600,
+            service_key=svc_key,
+            chan_id=chan_id,
+        )
+        sender._local_services[svc_key] = spec
+        sender._svc_tun_devices[svc_key] = dev
+        sender._tun_by_chan[chan_id] = dev
+        sender._chan_owner_peer_id[chan_id] = 0
+        sender._shared_tun_ownership_by_service[svc_key] = {}
+        sender._record_shared_tun_peer_binding(svc_key, peer_id, chan_id)
+
+        sender._send_open_for_service(chan_id, ChannelMux.Proto.TUN, spec)
+        sender._send_mux(chan_id, ChannelMux.Proto.TUN, ChannelMux.MType.DATA, b"before", peer_id=peer_id)
+        sender._send_mux(chan_id, ChannelMux.Proto.TUN, ChannelMux.MType.DATA, b"before-2", peer_id=peer_id)
+        initial_open, initial_data, initial_data_2 = sender_session.sent[-3:]
+        assert receiver._handle_app_payload_from_peer(initial_open[0], peer_id=peer_id)
+        assert receiver._handle_app_payload_from_peer(initial_data[0], peer_id=peer_id)
+        assert receiver._handle_app_payload_from_peer(initial_data_2[0], peer_id=peer_id)
+        assert delivered == [b"before", b"before-2"]
+
+        # The actual retained-TUN maintenance path drives the re-OPEN.  DATA
+        # sent to this shared listener peer must use the same counter scope.
+        sender._tun_open_reannounce_state[id(dev)] = {
+            "last_open": 1.0,
+            "last_tx": 2.0,
+            "last_rx": 0.0,
+        }
+        assert sender._reannounce_stalled_tun_opens(now_mono=10.0) == 1
+        sender._send_mux(chan_id, ChannelMux.Proto.TUN, ChannelMux.MType.DATA, b"after-reopen", peer_id=peer_id)
+        replay_open, replay_data = sender_session.sent[-2:]
+
+        assert receiver._handle_app_payload_from_peer(replay_open[0], peer_id=peer_id)
+        assert receiver._handle_app_payload_from_peer(replay_data[0], peer_id=peer_id)
+        assert delivered == [b"before", b"before-2", b"after-reopen"]
+    finally:
+        loop.close()
 
 
 @pytest.mark.integration

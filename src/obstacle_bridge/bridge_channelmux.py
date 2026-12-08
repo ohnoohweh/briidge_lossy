@@ -3362,7 +3362,14 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
         for key in expired:
             self._ctrl_chunk_rx.pop(key, None)
 
-    def _send_open_for_service(self, chan_id: int, proto: "ChannelMux.Proto", spec: "ChannelMux.ServiceSpec") -> None:
+    def _send_open_for_service(
+        self,
+        chan_id: int,
+        proto: "ChannelMux.Proto",
+        spec: "ChannelMux.ServiceSpec",
+        *,
+        peer_id: Optional[int] = None,
+    ) -> None:
         payload = self._build_open_v4(spec)
         if int(proto) == int(ChannelMux.Proto.TUN):
             self._log_tun_open_diagnostics(
@@ -3373,7 +3380,7 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
                 note="sending_open_v4",
             )
         if ChannelMux.MUX_HDR.size + len(payload) <= self._session_max_app_payload:
-            self._send_mux(chan_id, proto, ChannelMux.MType.OPEN, payload)
+            self._send_mux(chan_id, proto, ChannelMux.MType.OPEN, payload, peer_id=peer_id)
             self._record_local_tun_open_announcement(chan_id, proto)
             return
         self._send_chunked_control_payload(
@@ -3381,6 +3388,7 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
             proto=proto,
             chunk_mtype=ChannelMux.MType.OPEN_CHUNK,
             payload=payload,
+            peer_id=peer_id,
         )
         self._record_local_tun_open_announcement(chan_id, proto)
 
@@ -3476,7 +3484,41 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
                 or (now - last_open) < self.TUN_OPEN_REANNOUNCE_INTERVAL_S
             ):
                 continue
-            self._send_open_for_service(int(chan), ChannelMux.Proto.TUN, spec)
+            # A shared listener's configured channel carries owner ``0``.
+            # Its packet egress, however, is routed through the live binding
+            # for each authenticated child peer.  Replaying just the
+            # configured OPEN therefore resets the wrong counter key: the
+            # next peer-scoped DATA is rejected as discontinuous.  Replay an
+            # OPEN per live peer binding, through the same mux/peer route as
+            # the TUN data path.
+            replayed_to_peer = False
+            if str(svc_key[0]) == "local" and svc_key in self._shared_tun_ownership_by_service:
+                for binding in self._shared_tun_active_peer_bindings_for_service(svc_key):
+                    if bool(binding.get("local_virtual")):
+                        continue
+                    bound_chan = binding.get("preferred_chan_id")
+                    if bound_chan is None:
+                        continue
+                    target_mux, target_peer_id = self._shared_tun_route_for_peer_id(
+                        dev, int(binding["peer_id"])
+                    )
+                    if target_peer_id is None:
+                        continue
+                    target_mux._send_open_for_service(
+                        int(bound_chan),
+                        ChannelMux.Proto.TUN,
+                        spec,
+                        peer_id=int(target_peer_id),
+                    )
+                    replayed_to_peer = True
+            if not replayed_to_peer:
+                owner_peer_id = self._chan_owner_peer_id.get(int(chan))
+                self._send_open_for_service(
+                    int(chan),
+                    ChannelMux.Proto.TUN,
+                    spec,
+                    peer_id=owner_peer_id if owner_peer_id not in (None, 0) else None,
+                )
             state["replay_count"] = int(state.get("replay_count", 0) or 0) + 1
             reannounced += 1
             self.log.info(
