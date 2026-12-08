@@ -1225,6 +1225,7 @@ class PeerProtocol(asyncio.DatagramProtocol):
         self._runtime_attached = False
         self._ctl_task = None
         self._retx_task = None
+        self._reported_missing_sweep_pending: Deque[int] = deque()
         self._unconfirmed_sweep_pending: Deque[int] = deque()
         self._unconfirmed_sweep_scheduled = False
         self._data_chunk_pending: Deque[StreamChunk] = deque()
@@ -1311,6 +1312,7 @@ class PeerProtocol(asyncio.DatagramProtocol):
         self._rx_pending_scheduled = False
         self._completed_pending.clear()
         self._completed_pending_scheduled = False
+        self._reported_missing_sweep_pending.clear()
         self._unconfirmed_sweep_pending.clear()
         self._unconfirmed_sweep_scheduled = False
         self._data_chunk_pending.clear()
@@ -1557,29 +1559,51 @@ class PeerProtocol(asyncio.DatagramProtocol):
             return
         s = self.session
         s.peer_missed_count = len(missed)
+        # CONTROL can carry 713 missed counters.  Start recovery immediately,
+        # but retain the tail for the timer-driven bounded sweep so one peer
+        # report cannot monopolize the UDP event loop or kernel send queue.
+        immediate = missed[:RETRANSMIT_SWEEP_BATCH_SIZE]
+        self._reported_missing_sweep_pending = deque(missed[RETRANSMIT_SWEEP_BATCH_SIZE:])
         self._retransmit_counters(
-            missed,
+            immediate,
             reason="due_to_control",
             window_ns=self._retrans_window_ns(PERSISTENT_MISSING_RETRANS_MULTIPLIER),
             use_first_tx_when_no_retx=False,
         )
 
-    def _retx_sweep_reported_missing(self) -> None:
+    def _retx_sweep_reported_missing(self, limit: int = RETRANSMIT_SWEEP_BATCH_SIZE) -> int:
         if self.send_port is None:
-            return
+            self._reported_missing_sweep_pending.clear()
+            return 0
         s = self.session
         if not s.peer_reported_missing:
-            return
+            self._reported_missing_sweep_pending.clear()
+            return 0
         missing_counters = sorted(cnt for cnt in s.peer_reported_missing if cnt in s.send_buf and cnt != 0)
         s.peer_reported_missing.intersection_update(missing_counters)
+        if not self._reported_missing_sweep_pending:
+            self._reported_missing_sweep_pending.extend(missing_counters)
+        active = set(missing_counters)
+        self._reported_missing_sweep_pending = deque(
+            cnt for cnt in self._reported_missing_sweep_pending if cnt in active
+        )
+        counters = [
+            self._reported_missing_sweep_pending.popleft()
+            for _ in range(min(max(0, limit), len(self._reported_missing_sweep_pending)))
+        ]
         self._retransmit_counters(
-            missing_counters,
+            counters,
             reason="persistent_missing",
             window_ns=self._retrans_window_ns(PERSISTENT_MISSING_RETRANS_MULTIPLIER),
             use_first_tx_when_no_retx=True,
         )
+        return len(counters)
 
-    def _retx_sweep_unconfirmed(self) -> None:
+    def _retx_sweep_unconfirmed(self, limit: int = RETRANSMIT_SWEEP_BATCH_SIZE) -> None:
+        # The combined timer gave its whole bounded budget to reported loss.
+        # Do not enqueue a zero-budget continuation that would bypass it.
+        if limit <= 0:
+            return
         if self.send_port is None:
             self._unconfirmed_sweep_pending.clear()
             return
@@ -1588,10 +1612,17 @@ class PeerProtocol(asyncio.DatagramProtocol):
             self._unconfirmed_sweep_pending.clear()
             return
         if not self._unconfirmed_sweep_pending:
-            self._unconfirmed_sweep_pending.extend(s.send_buf.keys())
+            # Reported loss has its own bounded lane.  Do not spend the
+            # unconfirmed lane on those same counters: doing so only retries
+            # the loss-report head twice and can indefinitely defer fresh
+            # SecureLink rekey/control records queued behind it.
+            self._unconfirmed_sweep_pending.extend(
+                counter for counter in s.send_buf
+                if counter not in s.peer_reported_missing
+            )
         counters = [
             self._unconfirmed_sweep_pending.popleft()
-            for _ in range(min(RETRANSMIT_SWEEP_BATCH_SIZE, len(self._unconfirmed_sweep_pending)))
+            for _ in range(min(max(0, limit), len(self._unconfirmed_sweep_pending)))
         ]
         self._retransmit_counters(
             counters,
@@ -1939,10 +1970,16 @@ class PeerProtocol(asyncio.DatagramProtocol):
         try:
             while True:
                 await asyncio.sleep(RETRANSMIT_UNCONFIRMED_MS / 1000.0)
+                # Keep a persistent CONTROL missing list from starving timeout
+                # recovery, which also carries fresh SecureLink rekey/control
+                # frames. Both policies share one bounded timer-turn budget.
+                reported_limit = RETRANSMIT_SWEEP_BATCH_SIZE
+                if self.session.peer_reported_missing and self.session.send_buf:
+                    reported_limit //= 2
                 with bounded_runtime_scope(getattr(self.session, "_runner_runtime_metric_cb", None), "retransmit_reported_missing"):
-                    self._retx_sweep_reported_missing()
+                    reported_count = self._retx_sweep_reported_missing(reported_limit)
                 with bounded_runtime_scope(getattr(self.session, "_runner_runtime_metric_cb", None), "retransmit_unconfirmed"):
-                    self._retx_sweep_unconfirmed()
+                    self._retx_sweep_unconfirmed(RETRANSMIT_SWEEP_BATCH_SIZE - reported_count)
         except asyncio.CancelledError:
             return
 

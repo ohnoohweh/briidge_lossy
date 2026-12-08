@@ -97,6 +97,12 @@ struct ObstacleBridgeLinuxOverlayChannelAdapterTests {
         let replayOpen = try #require(replayBatch.compactMap { try? ObstacleBridgeChannelMuxCodec.decode($0) }.first)
         #expect(replayOpen.messageType == .open)
         #expect(replayOpen.channelID == initialOpen.channelID)
+
+        adapter.receivedPacketFromDevice(packet())
+        let resumedBatch = try #require(events.sent.last)
+        let resumedData = try #require(resumedBatch.compactMap { try? ObstacleBridgeChannelMuxCodec.decode($0) }.first { $0.messageType == .data })
+        #expect(resumedData.channelID == initialOpen.channelID)
+        #expect(resumedData.counter == 1)
     }
 
     @Test func postMuxDelayDropsTunDataButRetainsCatalogAndOpen() throws {

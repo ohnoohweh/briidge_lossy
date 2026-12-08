@@ -224,6 +224,8 @@ ARC-CMP-002:
     - swift/Tests/ObstacleBridgeLinuxAdapterTests/ObstacleBridgeLinuxLiveRuntimeTests.swift::myudpForegroundOwnerBoundsAuthenticatedPeerAdmission
     - swift/Tests/ObstacleBridgeLinuxAdapterTests/ObstacleBridgeLinuxLiveRuntimeTests.swift::myudpForegroundOwnerExpiresIdleChildWithoutReconnect
     - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeCryptoTests.swift::myudpCorePeerRegistryIsolatesEpochsAndWithdrawals
+    - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeCryptoTests.swift::myudpCoreRecoveryReservesUnconfirmedQuotaForCountersOutsideReportedLoss
+    - ios/tests/test_m3_native_sources.py::test_apple_myudp_egress_retains_recoverable_socket_pressure_in_fifo
     - swift/Tests/ObstacleBridgeLinuxAdapterTests/ObstacleBridgeLinuxOverlayTransportTests.swift::myudpTransportExchangeRecoversDroppedDataThroughCoreTimerEffect
     - swift/Tests/ObstacleBridgeLinuxAdapterTests/ObstacleBridgeLinuxOverlayTransportTests.swift::myudpTransportReassemblesDuplicatedOutOfOrderPythonChunks
     - swift/Tests/ObstacleBridgeLinuxAdapterTests/ObstacleBridgeLinuxOverlayTransportTests.swift::myudpTransportDropsMalformedPythonDatagramAndKeepsSessionAlive
@@ -263,6 +265,10 @@ ARC-CMP-002:
     - tests/unit/test_myudp2_stream_session.py::test_myudp2_session_counter_rollover_keeps_stream_delivery_contiguous
     - tests/unit/test_myudp2_stream_session.py::test_myudp2_session_epoch_reset_clears_queued_and_partial_stream_state
     - tests/unit/test_myudp_processing_repro.py::test_lost_multi_chunk_batch_recovers_with_per_chunk_retransmits
+    - tests/unit/test_myudp_processing_repro.py::test_control_missed_list_recovery_starts_with_one_bounded_batch
+    # One timer-turn budget shares capacity between reported loss and
+    # unconfirmed SecureLink rekey/control recovery.
+    - tests/unit/test_myudp_processing_repro.py::test_recovery_timer_shares_one_budget_between_loss_policies
     - tests/unit/test_myudp_processing_repro.py::test_unconfirmed_retransmit_sweep_yields_between_bounded_fifo_batches
     - tests/unit/test_myudp2_stream_session.py::test_myudp2_session_reports_stream_and_batch_budgets
     - tests/unit/test_connection_snapshots.py::test_myudp_stats_expose_stream_batch_budget_and_diagnostics

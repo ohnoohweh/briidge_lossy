@@ -30,6 +30,22 @@ struct ObstacleBridgeChannelMuxSessionTests {
         #expect(session.snapshot().activeTCPChannels == 0)
     }
 
+    @Test func reannouncedOpenResetsTheRetainedChannelOutboundCounter() throws {
+        let session = ObstacleBridgeChannelMuxSession()
+        _ = try session.acceptLocal(service: service)
+        _ = try session.localData(channelID: 1, payload: Data("before-reannounce".utf8))
+
+        #expect(session.resetOutboundCounterForReannouncedOpen(channelID: 1))
+        let resumed = try session.localData(channelID: 1, payload: Data("after-reannounce".utf8))
+        #expect(resumed == [.outbound(.init(
+            channelID: 1,
+            protocolType: ObstacleBridgeChannelMuxSessionProtocol.tcp.rawValue,
+            counter: 1,
+            messageType: ObstacleBridgeChannelMuxSessionMessageType.data.rawValue,
+            body: Data("after-reannounce".utf8)
+        ))])
+    }
+
     @Test func inboundLifecycleDrivesOnlyLocalEffectsAndRejectsStaleChannels() throws {
         let session = ObstacleBridgeChannelMuxSession(expectedInboundInstanceID: 2, expectedInboundConnectionSequence: 3)
         let openBody = try ObstacleBridgeServiceCodec.encodeOpen(instanceID: 2, connectionSequence: 3, service: service)

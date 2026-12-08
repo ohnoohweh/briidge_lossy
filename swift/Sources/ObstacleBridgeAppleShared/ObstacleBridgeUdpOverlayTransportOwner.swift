@@ -138,6 +138,13 @@ final class ObstacleBridgeUdpOverlayTransportOwner: @unchecked Sendable {
         maximumItems: 512, maximumBytes: 2 * 1_024 * 1_024, maximumAge: 60
     ))
     private var outboundMuxFrameDrainScheduled = false
+    // Keep recoverable local UDP pressure below the common myUDP ledger. The
+    // Linux owner retains the same bounded FIFO, so Core never has to infer
+    // whether an emitted retransmission reached a platform socket.
+    // OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_overlay_e2e_myudp_secure_link_compress_tcp_recovers_from_postconnect_missed_list_pressure
+    private let pendingOutboundDatagrams = ObstacleBridgeBoundedDataFIFO(limits: .init(
+        maximumItems: 512, maximumBytes: 2 * 1_024 * 1_024, maximumAge: 60
+    ))
     private let pendingInboundOverlayPayloads = ObstacleBridgeBoundedDataFIFO(limits: .init(
         maximumItems: 512, maximumBytes: 2 * 1_024 * 1_024, maximumAge: 60
     ))
@@ -408,6 +415,7 @@ final class ObstacleBridgeUdpOverlayTransportOwner: @unchecked Sendable {
         started = false
         discardPendingInboundOverlayPayloads()
         discardPendingOutboundMuxFrames()
+        pendingOutboundDatagrams.removeAll(keepingCapacity: false)
         inboundOverlayPayloadDrainScheduled = false
         outboundMuxFrameDrainScheduled = false
         withdrawRemoteServiceCatalog()
@@ -937,10 +945,9 @@ final class ObstacleBridgeUdpOverlayTransportOwner: @unchecked Sendable {
             return
         }
         do {
+            drainPendingOutboundDatagrams()
             let snapshot = try overlayRuntime.handleRetransmitTimerTick(nowNS: monotonicNowNS(), sendPortPresent: currentPeerAddress != nil)
-            for frame in snapshot.emittedFrames {
-                sendDatagram(frame)
-            }
+            sendDatagramsYielding(snapshot.emittedFrames)
         } catch {
             eventSink?("udp_overlay_retransmit_timer_failed", ["error": error.localizedDescription])
         }
@@ -980,6 +987,7 @@ final class ObstacleBridgeUdpOverlayTransportOwner: @unchecked Sendable {
             eventSink?("udp_overlay_recv_failed", ["errno": errno])
             break
         }
+        drainPendingOutboundDatagrams()
     }
 
     private func handlePeerFallbackTimer() {
@@ -1061,9 +1069,7 @@ final class ObstacleBridgeUdpOverlayTransportOwner: @unchecked Sendable {
                     sendPortPresent: currentPeerAddress != nil,
                     flushEchoNS: currentEchoNS(nowNS)
                 )
-                for emitted in snapshot.emittedFrames {
-                    sendDatagram(emitted)
-                }
+                sendDatagramsYielding(snapshot.emittedFrames)
                 if snapshot.controlShouldEmit {
                     let outbound = try overlayRuntime.buildOutboundControl(nowNS: nowNS, echoNS: currentEchoNS(nowNS))
                     sendDatagram(outbound.frame)
@@ -1738,9 +1744,7 @@ final class ObstacleBridgeUdpOverlayTransportOwner: @unchecked Sendable {
                     nowNS: nowNS,
                     echoNS: self.currentEchoNS(nowNS)
                 )
-                for frame in snapshot.frames {
-                    self.sendDatagram(frame)
-                }
+                self.sendDatagramsYielding(snapshot.frames)
             } catch {
                 self.eventSink?("udp_overlay_send_payload_failed", ["error": error.localizedDescription])
             }
@@ -1748,23 +1752,93 @@ final class ObstacleBridgeUdpOverlayTransportOwner: @unchecked Sendable {
     }
 
     private func sendDatagram(_ packet: Data) {
+        // Once one datagram waits for socket capacity, preserve FIFO order for
+        // later CONTROL, rekey, and application frames instead of letting a
+        // newer frame overtake it.
+        guard pendingOutboundDatagrams.isEmpty else {
+            enqueueDeferredDatagram(packet, reason: "prior_would_block")
+            return
+        }
+        guard !trySendDatagram(packet) else { return }
+        enqueueDeferredDatagram(packet, reason: "would_block")
+    }
+
+    private func drainPendingOutboundDatagrams() {
+        while let packet = pendingOutboundDatagrams.snapshot().first {
+            guard trySendDatagram(packet) else { return }
+            _ = pendingOutboundDatagrams.popFirst()
+        }
+    }
+
+    /// Returns false only for recoverable local socket pressure. Core retains
+    /// the myUDP record while this owner preserves its emitted datagram FIFO.
+    private func trySendDatagram(_ packet: Data) -> Bool {
         ObstacleBridgeRuntimeMetrics.shared.measure(.appleTransportEgress) {
             guard started, socketFD >= 0, let peerAddress = currentPeerAddress else {
-                return
+                return true
             }
-            packet.withUnsafeBytes { rawBuffer in
-                guard let base = rawBuffer.baseAddress else { return }
-                peerAddress.storage.withUnsafeBytes { peerBuffer in
-                    guard let peerBase = peerBuffer.baseAddress else { return }
+            return packet.withUnsafeBytes { rawBuffer in
+                guard let base = rawBuffer.baseAddress else { return true }
+                return peerAddress.storage.withUnsafeBytes { peerBuffer in
+                    guard let peerBase = peerBuffer.baseAddress else { return true }
                     let sockaddrPtr = peerBase.assumingMemoryBound(to: sockaddr.self)
                     let sent = Darwin.sendto(socketFD, base, rawBuffer.count, 0, sockaddrPtr, peerAddress.length)
-                    if sent < 0 {
-                        let err = errno
-                        eventSink?("udp_overlay_send_failed", ["errno": err, "packet_bytes": rawBuffer.count])
-                        handleImmediatePeerFallback(sendErrno: err)
+                    if sent == rawBuffer.count {
+                        return true
                     }
+                    let err = errno
+                    if sent < 0 && (err == EAGAIN || err == EWOULDBLOCK || err == ENOBUFS) {
+                        eventSink?("udp_overlay_send_deferred", [
+                            "errno": err,
+                            "packet_bytes": rawBuffer.count,
+                            "pending_datagram_count": pendingOutboundDatagrams.count,
+                        ])
+                        return false
+                    }
+                    eventSink?("udp_overlay_send_failed", ["errno": err, "packet_bytes": rawBuffer.count])
+                    handleImmediatePeerFallback(sendErrno: err)
+                    return true
                 }
             }
+        }
+    }
+
+    private func enqueueDeferredDatagram(_ packet: Data, reason: String) {
+        guard pendingOutboundDatagrams.append(packet) else {
+            eventSink?("udp_overlay_send_deferred_drop", [
+                "reason": reason,
+                "packet_bytes": packet.count,
+                "pending_datagram_count": pendingOutboundDatagrams.count,
+                "pending_datagram_limit": pendingOutboundDatagrams.limits.maximumItems,
+            ])
+            return
+        }
+        eventSink?("udp_overlay_send_deferred_queued", [
+            "reason": reason,
+            "packet_bytes": packet.count,
+            "pending_datagram_count": pendingOutboundDatagrams.count,
+        ])
+    }
+
+    // OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_overlay_e2e_myudp_secure_link_compress_tcp_recovers_from_postconnect_missed_list_pressure
+    /// Keep a loss-recovery burst from monopolizing the serialized socket
+    /// queue.  myUDP can legitimately produce hundreds of retransmission
+    /// datagrams after a missed-list report.  Sending all of them in one
+    /// queue turn delays the read source that carries the peer's CONTROL
+    /// acknowledgements, turning transient loss into a TCP service timeout.
+    ///
+    /// The Core has already retained these datagrams' plaintext records for
+    /// reliable recovery; this only provides the same bounded, cooperative
+    /// egress scheduling used by the Python transport owner.
+    private func sendDatagramsYielding(_ packets: [Data], start: Int = 0) {
+        guard start < packets.count else { return }
+        let end = min(start + 32, packets.count)
+        for index in start..<end {
+            sendDatagram(packets[index])
+        }
+        guard end < packets.count else { return }
+        queue.async { [weak self] in
+            self?.sendDatagramsYielding(packets, start: end)
         }
     }
 

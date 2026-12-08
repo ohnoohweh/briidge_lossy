@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import unittest
+from collections import deque
 
 from obstacle_bridge.bridge import (
     BaseFrameV2,
@@ -159,6 +160,35 @@ class MyUdpProcessingReproTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(batches, [list(range(1, 33)), list(range(33, 65)), [65]])
         self.assertFalse(self.peer_proto._unconfirmed_sweep_pending)
+
+    def test_control_missed_list_recovery_starts_with_one_bounded_batch(self) -> None:
+        self.session.send_buf = {counter: b"frame" for counter in range(1, 66)}
+        batches: list[list[int]] = []
+        self.peer_proto._retransmit_counters = lambda counters, **_kwargs: batches.append(list(counters))  # type: ignore[method-assign]
+
+        self.peer_proto._schedule_retrans(list(range(1, 66)))
+
+        self.assertEqual(batches, [list(range(1, 33))])
+        self.assertEqual(list(self.peer_proto._reported_missing_sweep_pending), list(range(33, 66)))
+
+    def test_recovery_timer_shares_one_budget_between_loss_policies(self) -> None:
+        # The timeout lane must carry counters outside the reported-missing
+        # set.  Otherwise a large loss report consumes both quotas and fresh
+        # SecureLink rekey/control records behind that report never retry.
+        self.session.send_buf = {counter: b"frame" for counter in range(1, 49)}
+        self.session.peer_reported_missing.update(range(1, 33))
+        batches: list[list[int]] = []
+        self.peer_proto._retransmit_counters = lambda counters, **_kwargs: batches.append(list(counters))  # type: ignore[method-assign]
+        self.peer_proto._schedule_unconfirmed_sweep = lambda: None  # type: ignore[method-assign]
+
+        # Emulate the pending tail left after CONTROL sent its immediate
+        # 1...32 batch without scheduling unrelated continuation callbacks.
+        self.peer_proto._reported_missing_sweep_pending = deque(range(17, 33))
+        reported_count = self.peer_proto._retx_sweep_reported_missing(16)
+        self.peer_proto._retx_sweep_unconfirmed(32 - reported_count)
+
+        self.assertEqual(reported_count, 16)
+        self.assertEqual(batches, [list(range(17, 33)), list(range(33, 49))])
 
     async def test_malformed_stream_record_is_counted_and_not_delivered(self) -> None:
         malformed = _batch_frame(self.proto, [StreamChunk(1, b"\x00\x01\x00\x00")])

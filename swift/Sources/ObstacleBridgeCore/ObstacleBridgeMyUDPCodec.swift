@@ -931,6 +931,11 @@ public final class ObstacleBridgeMyUDPReceiverEngine {
 /// transport peer. It publishes only immutable Sendable effects and snapshots.
 public final class ObstacleBridgeMyUDPPeerEngine {
     public static let defaultIdleIntervalNanoseconds: UInt64 = 1_000_000_000
+    /// Mirrors the Python peer's bounded unconfirmed retransmission sweep.
+    /// A CONTROL packet can name every one of its 713 representable missing
+    /// counters; recovery must not turn that feedback into one unbounded
+    /// datagram burst.
+    public static let retransmissionSweepBatchSize = 32
     public struct Metrics: Equatable, Sendable {
         public let outstandingCount: Int
         public let queuedRecordCount: Int
@@ -981,6 +986,8 @@ public final class ObstacleBridgeMyUDPPeerEngine {
         overflowPolicy: .dropNewest
     ))
     private var lastAcknowledgedByPeer: UInt16 = 0
+    private var reportedMissingSweepPending: [UInt16] = []
+    private var unconfirmedSweepPending: [UInt16] = []
 
     public init(
         nextCounter: UInt16 = 1,
@@ -1002,7 +1009,7 @@ public final class ObstacleBridgeMyUDPPeerEngine {
         )
     }
 
-    public func resetEpoch() { sender.reset(); receiver.reset(); lastIdleSentNanoseconds = 0; pendingDeliveredRecords.removeAll(); lastAcknowledgedByPeer = 0 }
+    public func resetEpoch() { sender.reset(); receiver.reset(); lastIdleSentNanoseconds = 0; pendingDeliveredRecords.removeAll(); lastAcknowledgedByPeer = 0; reportedMissingSweepPending.removeAll(); unconfirmedSweepPending.removeAll() }
     public func takeDeliveredRecord() -> Data? { pendingDeliveredRecords.popFirst() }
 
     public func enqueueApplicationRecord(_ record: Data, nowNanoseconds: UInt64) throws {
@@ -1079,11 +1086,22 @@ public final class ObstacleBridgeMyUDPPeerEngine {
     public func retransmit(nowNanoseconds: UInt64, retransmissionWindowNanoseconds: UInt64? = nil) throws -> Effect {
         let reportedWindow = retransmissionWindowNanoseconds ?? retransmissionWindow(rttEstimateMilliseconds: receiver.heartbeat.rttEstimateMilliseconds, multiplier: 1)
         let unconfirmedWindow = retransmissionWindowNanoseconds ?? retransmissionWindow(rttEstimateMilliseconds: receiver.heartbeat.rttEstimateMilliseconds, multiplier: 1.5)
+        // Persistent reported loss must not starve timeout recovery. The latter
+        // carries new SecureLink rekey/control frames that may be required to
+        // clear the reported-loss state itself, so reserve half of this timer
+        // turn whenever both policies have outstanding work.
+        let reserveForUnconfirmed = !sender.peerReportedMissing.isEmpty && !sender.outstandingCounters.isEmpty
+            ? Self.retransmissionSweepBatchSize / 2 : 0
         let reportedStarted = DispatchTime.now().uptimeNanoseconds
-        let reported = sender.retransmit(candidates: sender.peerReportedMissing, nowNanoseconds: nowNanoseconds, windowNanoseconds: reportedWindow, useFirstTransmitWhenNoRetransmission: true)
+        let reported = sender.retransmit(candidates: nextReportedMissingSweepCandidates(limit: Self.retransmissionSweepBatchSize - reserveForUnconfirmed), nowNanoseconds: nowNanoseconds, windowNanoseconds: reportedWindow, useFirstTransmitWhenNoRetransmission: true)
         ObstacleBridgeRuntimeMetrics.shared.record(.retransmitReportedMissing, durationNS: DispatchTime.now().uptimeNanoseconds &- reportedStarted)
         let unconfirmedStarted = DispatchTime.now().uptimeNanoseconds
-        let unconfirmed = sender.retransmit(candidates: sender.outstandingCounters, nowNanoseconds: nowNanoseconds, windowNanoseconds: unconfirmedWindow, useFirstTransmitWhenNoRetransmission: true)
+        // A timer callback owns one recovery budget across both policies. The
+        // reservation above keeps either recovery class from starving the
+        // other while preventing two bounded sweeps becoming a 64-record
+        // burst.
+        let unconfirmedBudget = max(0, Self.retransmissionSweepBatchSize - reported.count)
+        let unconfirmed = sender.retransmit(candidates: nextUnconfirmedSweepCandidates(limit: unconfirmedBudget), nowNanoseconds: nowNanoseconds, windowNanoseconds: unconfirmedWindow, useFirstTransmitWhenNoRetransmission: true)
         ObstacleBridgeRuntimeMetrics.shared.record(.retransmitUnconfirmed, durationNS: DispatchTime.now().uptimeNanoseconds &- unconfirmedStarted)
         let chunks = reported + unconfirmed
         let echo = ObstacleBridgeMyUDPEchoPolicy.echoedNanoseconds(nowNanoseconds: nowNanoseconds, lastReceivedTransmitNanoseconds: receiver.heartbeat.lastReceivedTransmitNanoseconds, lastReceivedWallNanoseconds: receiver.heartbeat.lastReceivedWallNanoseconds)
@@ -1119,7 +1137,17 @@ public final class ObstacleBridgeMyUDPPeerEngine {
             receiver.updateHeartbeat(nowNanoseconds: nowNanoseconds, transmittedNanoseconds: control.transmittedNanoseconds, echoedNanoseconds: control.echoedNanoseconds, fromIdle: false)
             let feedback = sender.applyControl(lastInOrder: control.lastInOrder, highestReceived: control.highestReceived, missing: control.missing, nowNanoseconds: nowNanoseconds, rttEstimateMilliseconds: receiver.heartbeat.rttEstimateMilliseconds)
             lastAcknowledgedByPeer = feedback.lastAcknowledgedByPeer
-            let chunks = sender.retransmit(candidates: control.missing, nowNanoseconds: nowNanoseconds, windowNanoseconds: retransmissionWindow(rttEstimateMilliseconds: receiver.heartbeat.rttEstimateMilliseconds, multiplier: 1), useFirstTransmitWhenNoRetransmission: false)
+            // CONTROL feedback is latency-sensitive, so start recovery
+            // immediately, but only with one bounded batch. The remaining
+            // counters are retained by the sender ledger and drained by the
+            // periodic reported-missing sweep below.
+            let immediateCandidates = Array(sender.peerReportedMissing.prefix(Self.retransmissionSweepBatchSize))
+            // Mirror the Python owner's pending tail: the immediate batch has
+            // already been offered to the ledger, so a timer sweep must start
+            // with the remaining reported losses rather than retrying that
+            // same head before the tail has had a chance to run.
+            reportedMissingSweepPending = Array(sender.peerReportedMissing.dropFirst(immediateCandidates.count))
+            let chunks = sender.retransmit(candidates: immediateCandidates, nowNanoseconds: nowNanoseconds, windowNanoseconds: retransmissionWindow(rttEstimateMilliseconds: receiver.heartbeat.rttEstimateMilliseconds, multiplier: 1), useFirstTransmitWhenNoRetransmission: false)
             let echo = ObstacleBridgeMyUDPEchoPolicy.echoedNanoseconds(nowNanoseconds: nowNanoseconds, lastReceivedTransmitNanoseconds: receiver.heartbeat.lastReceivedTransmitNanoseconds, lastReceivedWallNanoseconds: receiver.heartbeat.lastReceivedWallNanoseconds)
             let retransmission = try encodeDataDatagrams(chunks, transmittedNanoseconds: nowNanoseconds, echoedNanoseconds: echo)
             let queued = try flush(nowNanoseconds: nowNanoseconds)
@@ -1135,6 +1163,35 @@ public final class ObstacleBridgeMyUDPPeerEngine {
 
     private func retransmissionWindow(rttEstimateMilliseconds: Double, multiplier: Double) -> UInt64 {
         max(1, UInt64(max(0, rttEstimateMilliseconds) * 1_000_000 * multiplier))
+    }
+
+    private func nextReportedMissingSweepCandidates(limit: Int = retransmissionSweepBatchSize) -> [UInt16] {
+        let outstanding = Set(sender.outstandingCounters)
+        reportedMissingSweepPending.removeAll { !outstanding.contains($0) || !sender.peerReportedMissing.contains($0) }
+        if reportedMissingSweepPending.isEmpty {
+            reportedMissingSweepPending = sender.peerReportedMissing.filter { outstanding.contains($0) }
+        }
+        let count = min(max(0, limit), reportedMissingSweepPending.count)
+        let candidates = Array(reportedMissingSweepPending.prefix(count))
+        reportedMissingSweepPending.removeFirst(count)
+        return candidates
+    }
+
+    private func nextUnconfirmedSweepCandidates(limit: Int = retransmissionSweepBatchSize) -> [UInt16] {
+        // Reported loss has its own bounded lane.  The unconfirmed lane must
+        // select distinct outstanding counters so persistent loss cannot use
+        // both quotas and starve fresh SecureLink rekey/control records.
+        let reportedMissing = Set(sender.peerReportedMissing)
+        let outstanding = sender.outstandingCounters.filter { !reportedMissing.contains($0) }
+        let outstandingSet = Set(outstanding)
+        unconfirmedSweepPending.removeAll { !outstandingSet.contains($0) }
+        if unconfirmedSweepPending.isEmpty {
+            unconfirmedSweepPending = outstanding
+        }
+        let count = min(max(0, limit), unconfirmedSweepPending.count)
+        let candidates = Array(unconfirmedSweepPending.prefix(count))
+        unconfirmedSweepPending.removeFirst(count)
+        return candidates
     }
 
     /// CONTROL can name up to 713 missing chunks, while one DATA_BATCH admits

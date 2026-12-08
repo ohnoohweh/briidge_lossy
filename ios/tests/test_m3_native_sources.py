@@ -615,6 +615,29 @@ def test_swift_tun_reconnect_open_replay_is_owned_by_udp_and_linux_runtime() -> 
     assert "reannounceStalledTunOpen()" in linux_runtime
 
 
+def test_swift_myudp_missed_list_recovery_is_bounded_in_shared_core() -> None:
+    core = (CORE_SWIFT_DIR / "ObstacleBridgeMyUDPCodec.swift").read_text(encoding="utf-8")
+    assert "public static let retransmissionSweepBatchSize = 32" in core
+    assert "nextReportedMissingSweepCandidates(limit:" in core
+    assert "let unconfirmedBudget = max(0, Self.retransmissionSweepBatchSize - reported.count)" in core
+    assert "nextUnconfirmedSweepCandidates(limit: unconfirmedBudget)" in core
+    assert "let reportedMissing = Set(sender.peerReportedMissing)" in core
+    assert "sender.outstandingCounters.filter { !reportedMissing.contains($0) }" in core
+    assert "reportedMissingSweepPending = Array(sender.peerReportedMissing.dropFirst(immediateCandidates.count))" in core
+    tcp_runtime = (CORE_SWIFT_DIR / "ObstacleBridgeChannelMuxTcpRuntime.swift").read_text(encoding="utf-8")
+    assert "guard acceptingEnabled else" in tcp_runtime
+    assert "Local TCP admission is independent of momentary overlay readiness" in tcp_runtime
+
+
+def test_apple_myudp_egress_retains_recoverable_socket_pressure_in_fifo() -> None:
+    owner = (SHARED_NATIVE_DIR / "ObstacleBridgeUdpOverlayTransportOwner.swift").read_text(encoding="utf-8")
+    assert "private let pendingOutboundDatagrams = ObstacleBridgeBoundedDataFIFO" in owner
+    assert "private func drainPendingOutboundDatagrams()" in owner
+    assert "drainPendingOutboundDatagrams()" in owner
+    assert "err == EAGAIN || err == EWOULDBLOCK || err == ENOBUFS" in owner
+    assert "enqueueDeferredDatagram(packet, reason: \"would_block\")" in owner
+
+
 def test_swift_websocket_reconnect_retains_logical_epoch_before_new_task() -> None:
     owner = (SHARED_NATIVE_DIR / "ObstacleBridgeWebSocketOverlayTransportOwner.swift").read_text(encoding="utf-8")
     reconnect_function = owner.index("    func requestTransportReconnect()")

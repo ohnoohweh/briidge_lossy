@@ -221,7 +221,13 @@ public final class ObstacleBridgeChannelMuxTcpRuntime {
         overlayConnected: Bool,
         acceptingEnabled: Bool
     ) throws -> LocalServerAcceptSnapshot? {
-        guard overlayConnected, acceptingEnabled else {
+        // Local TCP admission is independent of momentary overlay readiness.
+        // The transport owner retains the OPEN in its bounded outbound queue,
+        // and SecureLink retains it until its authenticated epoch is ready.
+        // Rejecting here turns a recoverable myUDP/SecureLink loss interval
+        // into a terminal ECONNRESET for a local client before that queue can
+        // do its job.
+        guard acceptingEnabled else {
             return nil
         }
         let effects = try serverSession.acceptLocal(service: coreServiceSpec(spec))

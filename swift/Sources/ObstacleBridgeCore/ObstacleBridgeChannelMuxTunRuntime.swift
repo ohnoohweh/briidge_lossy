@@ -476,7 +476,9 @@ final class ObstacleBridgeChannelMuxTunRuntime {
     }
 
     /// Reannounce the existing channel after a remote mux restart that did not
-    /// break the local overlay socket. Keep its DATA counter and channel ID.
+    /// break the local overlay socket. Retain the channel ID but restart its
+    /// DATA counter: OPEN is counter zero and the peer must admit the next
+    /// DATA as counter one.
     func reannounceLocalTunChannel(spec: ObstacleBridgeChannelMuxCodec.ServiceSpec) throws -> Data? {
         guard let chanID = channelState.preferredChannel else { return nil }
         let payload = try ObstacleBridgeChannelMuxCodec.buildOpenPayload(
@@ -485,6 +487,9 @@ final class ObstacleBridgeChannelMuxTunRuntime {
             spec: spec
         )
         guard payload.count + ObstacleBridgeChannelMuxCodec.muxHeaderSize <= sessionMaxAppPayload else {
+            return nil
+        }
+        guard session.resetOutboundCounterForReannouncedOpen(channelID: UInt16(clamping: chanID)) else {
             return nil
         }
         return try ObstacleBridgeChannelMuxCodec.packMux(
