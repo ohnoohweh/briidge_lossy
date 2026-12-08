@@ -619,8 +619,9 @@ def test_swift_myudp_missed_list_recovery_is_bounded_in_shared_core() -> None:
     core = (CORE_SWIFT_DIR / "ObstacleBridgeMyUDPCodec.swift").read_text(encoding="utf-8")
     assert "public static let retransmissionSweepBatchSize = 32" in core
     assert "nextReportedMissingSweepCandidates()" in core
-    assert "nextUnconfirmedSweepCandidates()" in core
-    assert "Array(control.missing.prefix(Self.retransmissionSweepBatchSize))" in core
+    assert "let unconfirmedBudget = max(0, Self.retransmissionSweepBatchSize - reported.count)" in core
+    assert "nextUnconfirmedSweepCandidates(limit: unconfirmedBudget)" in core
+    assert "reportedMissingSweepPending = Array(sender.peerReportedMissing.dropFirst(immediateCandidates.count))" in core
     tcp_runtime = (CORE_SWIFT_DIR / "ObstacleBridgeChannelMuxTcpRuntime.swift").read_text(encoding="utf-8")
     assert "guard acceptingEnabled else" in tcp_runtime
     assert "Local TCP admission is independent of momentary overlay readiness" in tcp_runtime
