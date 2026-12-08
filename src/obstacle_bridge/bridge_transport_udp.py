@@ -1225,6 +1225,7 @@ class PeerProtocol(asyncio.DatagramProtocol):
         self._runtime_attached = False
         self._ctl_task = None
         self._retx_task = None
+        self._reported_missing_sweep_pending: Deque[int] = deque()
         self._unconfirmed_sweep_pending: Deque[int] = deque()
         self._unconfirmed_sweep_scheduled = False
         self._data_chunk_pending: Deque[StreamChunk] = deque()
@@ -1311,6 +1312,7 @@ class PeerProtocol(asyncio.DatagramProtocol):
         self._rx_pending_scheduled = False
         self._completed_pending.clear()
         self._completed_pending_scheduled = False
+        self._reported_missing_sweep_pending.clear()
         self._unconfirmed_sweep_pending.clear()
         self._unconfirmed_sweep_scheduled = False
         self._data_chunk_pending.clear()
@@ -1557,8 +1559,13 @@ class PeerProtocol(asyncio.DatagramProtocol):
             return
         s = self.session
         s.peer_missed_count = len(missed)
+        # CONTROL can carry 713 missed counters.  Start recovery immediately,
+        # but retain the tail for the timer-driven bounded sweep so one peer
+        # report cannot monopolize the UDP event loop or kernel send queue.
+        immediate = missed[:RETRANSMIT_SWEEP_BATCH_SIZE]
+        self._reported_missing_sweep_pending = deque(missed[RETRANSMIT_SWEEP_BATCH_SIZE:])
         self._retransmit_counters(
-            missed,
+            immediate,
             reason="due_to_control",
             window_ns=self._retrans_window_ns(PERSISTENT_MISSING_RETRANS_MULTIPLIER),
             use_first_tx_when_no_retx=False,
@@ -1566,14 +1573,26 @@ class PeerProtocol(asyncio.DatagramProtocol):
 
     def _retx_sweep_reported_missing(self) -> None:
         if self.send_port is None:
+            self._reported_missing_sweep_pending.clear()
             return
         s = self.session
         if not s.peer_reported_missing:
+            self._reported_missing_sweep_pending.clear()
             return
         missing_counters = sorted(cnt for cnt in s.peer_reported_missing if cnt in s.send_buf and cnt != 0)
         s.peer_reported_missing.intersection_update(missing_counters)
+        if not self._reported_missing_sweep_pending:
+            self._reported_missing_sweep_pending.extend(missing_counters)
+        active = set(missing_counters)
+        self._reported_missing_sweep_pending = deque(
+            cnt for cnt in self._reported_missing_sweep_pending if cnt in active
+        )
+        counters = [
+            self._reported_missing_sweep_pending.popleft()
+            for _ in range(min(RETRANSMIT_SWEEP_BATCH_SIZE, len(self._reported_missing_sweep_pending)))
+        ]
         self._retransmit_counters(
-            missing_counters,
+            counters,
             reason="persistent_missing",
             window_ns=self._retrans_window_ns(PERSISTENT_MISSING_RETRANS_MULTIPLIER),
             use_first_tx_when_no_retx=True,

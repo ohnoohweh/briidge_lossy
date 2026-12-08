@@ -1720,6 +1720,16 @@ def test_swift_udp_overlay_reconnect_uses_rtt_and_securelink_epoch_reset_like_py
     assert "overlayRuntime.resetTransportEpoch()" in udp_owner
     assert "overlayLayerTransportAdapter?.beginTransportEpoch(reason: reason)" in udp_owner
     assert "runtime.handleTransportDisconnected()" in secure_adapter
+
+
+def test_swift_myudp_missed_list_recovery_is_bounded_in_shared_core() -> None:
+    core = (CORE_SWIFT_DIR / "ObstacleBridgeMyUDPCodec.swift").read_text(encoding="utf-8")
+    assert "public static let retransmissionSweepBatchSize = 32" in core
+    assert "reportedMissingSweepPending" in core
+    assert "unconfirmedSweepPending" in core
+    assert "nextReportedMissingSweepCandidates()" in core
+    tcp_runtime = (CORE_SWIFT_DIR / "ObstacleBridgeChannelMuxTcpRuntime.swift").read_text(encoding="utf-8")
+    assert "guard acceptingEnabled else" in tcp_runtime
     overlay_adapter = (CORE_SWIFT_DIR / "ObstacleBridgeOverlayLayerTransportAdapter.swift").read_text(encoding="utf-8")
     assert "enforceAuthenticatedTransportReadiness(transportConnected: transportConnected)" in overlay_adapter
     assert "secureLinkAdapter?.statusSnapshot().authenticated == true" in overlay_adapter

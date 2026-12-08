@@ -119,6 +119,24 @@ struct ObstacleBridgeCryptoTests {
         }
     }
 
+    @Test func myudpCoreBoundsMissedListRecoveryBursts() throws {
+        let engine = ObstacleBridgeMyUDPPeerEngine(maximumInFlight: 800)
+        for counter in 0..<713 {
+            try engine.enqueueApplicationRecord(Data([UInt8(counter & 0xff)]), nowNanoseconds: 1)
+        }
+        _ = try engine.flush(nowNanoseconds: 1)
+        let missing = (1...713).map(UInt16.init)
+        let control = try ObstacleBridgeMyUDPCodec.encodeControl(
+            lastInOrder: 0, highestReceived: 713, missing: missing,
+            transmittedNanoseconds: 2
+        )
+
+        let immediate = try engine.receiveWire(control, nowNanoseconds: 3)
+        #expect(immediate.outboundDataCounters.count == ObstacleBridgeMyUDPPeerEngine.retransmissionSweepBatchSize)
+        let sweep = try engine.retransmit(nowNanoseconds: 4)
+        #expect(sweep.outboundDataCounters.count <= ObstacleBridgeMyUDPPeerEngine.retransmissionSweepBatchSize)
+    }
+
     @Test func myudpCoreStreamReceiveStateReordersSuppressesDuplicatesAndResets() throws {
         let state = ObstacleBridgeMyUDPStreamReceiveState()
         let record = try ObstacleBridgeMyUDPCodec.encodeStreamRecord(Data("ordered".utf8))

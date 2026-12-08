@@ -533,9 +533,11 @@ Current lifecycle implementation note:
   the matching RFC 6455 text or binary opcode; Python-peer tests prove each
   text-mode negotiation and round trip.
   Core also owns myUDP CONTROL and stream-record framing, acknowledgement
-  cleanup, retransmission pacing, batching/send-window selection, heartbeat
+  cleanup, bounded missed-list retransmission pacing, batching/send-window selection, heartbeat
   liveness, and per-counter transmit-delay/confirmation metrics, plus
-  ChannelMux one-in-flight reply admission; Linux adapters supply only I/O and
+  ChannelMux one-in-flight reply admission. Local TCP admission remains available
+  during a transient protected-overlay recovery so its bounded OPEN queue can
+  resume the connection when readiness returns; Linux adapters supply only I/O and
   waits where the corresponding runtime has migrated.
   The macOS flat build and generated iOS app/packet-tunnel targets consume the
   same Core binary, WebSocket payload, and APP/PING/PONG frame codecs rather

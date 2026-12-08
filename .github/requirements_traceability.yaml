@@ -35,7 +35,9 @@ REQ-OVL-001:
     - swift/Tests/ObstacleBridgeLinuxAdapterTests/ObstacleBridgeLinuxOverlayTransportTests.swift::myudpSupervisorUsesCoreTimerRecoveryBeforeReconnect
     - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeCryptoTests.swift::canonicalJSONIsSharedByAdminAndServiceCatalogOwners
     - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeChannelMuxChannelIDAllocationTests.swift::splitsMaximumMyUDPRecordAtTheChannelMuxWireBoundary
+    - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeCryptoTests.swift::myudpCoreBoundsMissedListRecoveryBursts
     - tests/unit/test_requirements_unit_gaps.py::test_myudp_bidirectional_sessions_deliver_independent_payloads
+    - tests/unit/test_myudp_processing_repro.py::test_control_missed_list_recovery_starts_with_one_bounded_batch
     - tests/unit/test_peer_resolution.py::test_udp_peer_idle_timeout_defaults_to_30_seconds_and_accepts_override
     - tests/unit/test_swift_layer_readiness_parity.py::test_swift_udp_candidate_fallback_uses_the_shared_30_second_receive_idle_timeout
 
