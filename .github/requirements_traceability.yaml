@@ -1412,12 +1412,15 @@ REQ-LST-006:
 REQ-MUX-001:
   # SERVICE_REJECT lifecycle violations are covered by the focused Python and
   # Core Swift session tests listed below; issuance is intentionally WARNING-level.
+  # Shared-listener TUN OPEN replay is qualified per authenticated peer so the
+  # reset counter scope matches that peer's subsequent DATA records.
   integration_tests:
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_concurrent_tcp_channels
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_linux_native_python_myudp_window_pressure
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_tcp_overlay_shares_throttled_downstream_bandwidth
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_server_restart_closes_tcp_preserves_udp
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_listener_myudp_two_clients_server_restart_reoffers_remote_tcp
+    - tests/integration/test_overlay_e2e.py::test_overlay_e2e_python_myudp_tun_reopen_keeps_peer_data_counter_contiguous
     - tests/integration/test_ios_e2e.py::test_ios_extension_shim_swift_udp_tcp_service_reaches_python_peer_for_ws_and_quic
   unit_tests:
     - tests/unit/test_channel_mux_listener_mode.py::test_channelmux_stream_egress_round_robins_one_message_per_source
