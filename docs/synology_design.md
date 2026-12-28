@@ -819,6 +819,8 @@ So the Python runtime now has the attach path needed for Synology-managed
 helper startup, even though the current installable SPK does not cross the DSM
 root-privilege boundary.
 
+When no local TUN service is configured, DSM prestart skips the helper handoff. The Python runtime starts a helper on a later TUN request; included-route suspension does not disable a configured TUN service.
+
 ## Reusing the existing Python TUN helper on Synology
 
 The repository already has the helper machinery needed for Synology:

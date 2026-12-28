@@ -1,6 +1,9 @@
 import io
+import json
+import os
 import pathlib
 import subprocess
+import sys
 import tarfile
 from collections import Counter
 
@@ -97,6 +100,29 @@ def test_start_stop_status_handles_bridge_restart_exit_codes() -> None:
     assert 'bridge requested immediate restart' in service_runner
     assert 'bridge requested delayed restart' in service_runner
     assert 'sleep "${RESTART_DELAY_SECONDS}"' in service_runner
+
+
+def test_synology_prestart_requires_a_local_tun_service_for_helper(tmp_path: pathlib.Path) -> None:
+    script = (repo_root() / "synology" / "scripts" / "start-stop-status").read_text(encoding="utf-8")
+    script = script.replace('case "${1:-}" in', 'if helper_mode_enabled; then echo needed; else echo skipped; fi\nexit\ncase "${1:-}" in')
+    script_path = tmp_path / "probe.sh"
+    script_path.write_text(script, encoding="utf-8")
+    env = dict(os.environ, SYNOPKG_PKGDEST=str(repo_root()), SYNOPKG_PKGVAR=str(tmp_path), OBSTACLEBRIDGE_PYTHON=sys.executable)
+    config = {"tun_execution": {"tun_execution_mode": "helper"}, "channel_mux": {"own_servers": []}}
+
+    def probe() -> str:
+        (tmp_path / "ObstacleBridge.cfg").write_text(json.dumps(config), encoding="utf-8")
+        return subprocess.check_output(["sh", str(script_path)], env=env, text=True).strip()
+
+    assert probe() == "skipped"
+    config["channel_mux"]["own_servers"] = [{
+        "listen": {"protocol": "tun", "ifname": "obtun0"},
+        "target": {"protocol": "tun", "ifname": "obtun1"},
+    }]
+    config["TUN_routing"] = {"enabled_on_startup": False}
+    assert probe() == "needed"
+    config["tun_execution"]["tun_execution_mode"] = "inline"
+    assert probe() == "skipped"
 
 
 def test_privilege_file_keeps_package_default_only() -> None:

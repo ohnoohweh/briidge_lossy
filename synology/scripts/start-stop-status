@@ -53,10 +53,12 @@ helper_settings_json() {
     if [ -z "${PY_BIN}" ] || [ ! -f "${CFG_PATH}" ]; then
         return 0
     fi
-    CFG_PATH="${CFG_PATH}" "${PY_BIN}" - <<'PY'
+    CFG_PATH="${CFG_PATH}" PYTHONPATH="${PYTHONPATH_VALUE}${PYTHONPATH:+:${PYTHONPATH}}" "${PY_BIN}" - <<'PY'
 import json
 import os
 import pathlib
+from obstacle_bridge import bridge  # Initialize the shared bridge exports before bridge_runner.
+from obstacle_bridge.bridge_runner import build_runtime_args_from_config, _configured_local_tun_services, _configured_packetflow_connector_mode
 
 cfg_path = pathlib.Path(os.environ["CFG_PATH"])
 try:
@@ -85,12 +87,15 @@ mode = pick("mode", "tun_execution_mode", default="inline").lower() or "inline"
 backend = pick("helper_backend", "tun_helper_backend", default="linux-native")
 log_level = pick("helper_log_level", "tun_helper_log_level", default="INFO").upper()
 apply_network = pick("helper_apply_network", "tun_helper_apply_network", default="true").lower()
+args = build_runtime_args_from_config(payload)
+local_tun = bool(_configured_local_tun_services(args)) and not _configured_packetflow_connector_mode(args)
 
 print(json.dumps({
     "mode": mode,
     "backend": backend,
     "log_level": log_level,
     "apply_network": apply_network in {"1", "true", "yes", "on"},
+    "local_tun": local_tun,
 }))
 PY
 }
@@ -98,7 +103,7 @@ PY
 helper_mode_enabled() {
     settings="$(helper_settings_json || true)"
     case "${settings}" in
-        *'"mode": "helper"'*)
+        *'"mode": "helper"'*'"local_tun": true'*)
             return 0
             ;;
     esac

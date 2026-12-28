@@ -1681,7 +1681,7 @@ Current snapshot from `python3 scripts/report_product_traceability.py`:
 
 | Product | Test files | Test defs |
 | --- | ---: | ---: |
-| Python CLI/runtime, including macOS Python | `84` | `1270` |
+| Python CLI/runtime, including macOS Python | `84` | `1277` |
 | macOS Swift app | `1` | `102` |
 | iOS app/extension | `31` | `246` |
 

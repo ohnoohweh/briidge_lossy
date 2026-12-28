@@ -61,6 +61,7 @@ REQ-RUN-002:
     - tests/unit/test_build_synology_spk.py::test_render_info_contains_required_synology_fields
     - tests/unit/test_build_synology_spk.py::test_build_spk_emits_info_and_payload_archive
     - tests/unit/test_build_synology_spk.py::test_start_stop_status_handles_bridge_restart_exit_codes
+    - tests/unit/test_build_synology_spk.py::test_synology_prestart_requires_a_local_tun_service_for_helper
     - tests/unit/test_build_synology_spk.py::test_privilege_file_keeps_package_default_only
     - tests/unit/test_runner_tun_helper.py::test_launch_tun_helper_process_uses_override_helper_executable
     - tests/unit/test_runner_tun_helper.py::test_tun_helper_socket_ready_timeout_checks_override_helper_executable
@@ -1210,6 +1211,12 @@ REQ-LIFE-010:
     - tests/unit/test_tun_helper_client_server.py::test_client_rejects_wrong_session_token
     - tests/unit/test_tun_helper_client_server.py::test_client_reports_connection_closed_after_server_stop
     - tests/unit/test_runner_tun_helper.py::test_runner_starts_tun_helper_and_exposes_status_snapshot
+    - tests/unit/test_runner_tun_helper.py::test_no_local_tun_does_not_wait_for_configured_helper_at_startup
+    - tests/unit/test_runner_tun_helper.py::test_deferred_helper_starts_once_when_tun_is_requested
+    - tests/unit/test_runner_tun_helper.py::test_local_tun_starts_helper_even_when_included_routes_are_suspended
+    - tests/unit/test_channel_mux_listener_mode.py::test_incoming_tun_waits_for_deferred_helper_then_replays_open
+    - tests/unit/test_channel_mux_listener_mode.py::test_deferred_tun_open_is_cancelled_on_peer_disconnect
+    - tests/unit/test_channel_mux_listener_mode.py::test_peer_tun_listener_waits_for_deferred_helper
     - tests/unit/test_runner_tun_helper.py::test_tun_helper_snapshot_reports_main_process_identity_for_inline_mode
     - tests/unit/test_runner_tun_helper.py::test_runner_rejects_helper_mode_on_unsupported_platform
     - tests/unit/test_runner_tun_helper.py::test_runner_allows_windows_native_helper_mode_past_platform_gate

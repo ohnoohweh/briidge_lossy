@@ -706,6 +706,8 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
         self._tun_helper_settings = None
         self._tun_helper_client = None
         self._tun_helper_backend = None
+        self._ensure_tun_helper = None
+        self._pending_tun_helper_opens: dict[tuple[int, int], asyncio.Task] = {}
         self._tun_helper_open_tasks: dict[int, asyncio.Task] = {}
         # One helper owns one host interface.  Several control-plane paths can
         # concurrently represent that interface, but they must not retry a
@@ -2354,6 +2356,10 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
             self._tun_chan_by_open_key.pop(key, None)
 
     def _reset_peer_open_channels(self, peer_key: int) -> None:
+        for key, task in list(self._pending_tun_helper_opens.items()):
+            if key[0] == int(peer_key) and task is not asyncio.current_task():
+                self._pending_tun_helper_opens.pop(key, None)
+                task.cancel()
         self._mux_rx_counters = {
             key: counter
             for key, counter in self._mux_rx_counters.items()
@@ -2425,6 +2431,12 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
 
     async def stop(self, reason: str = "") -> None:
         self.log.info("[MUX] stopping reason=%s", str(reason or "unspecified"))
+        pending = list(self._pending_tun_helper_opens.values())
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+        self._pending_tun_helper_opens.clear()
         self._clear_egress_data_queues()
         for t in (self._ensure_task, self._sweeper_task, self._transport_delay_rotation_task):
             if t:
@@ -4939,6 +4951,8 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
         )
 
     async def _start_tun_server_for(self, spec: ChannelMux.ServiceSpec, svc_key: "ChannelMux.ServiceKey"):
+        if self._ensure_tun_helper is not None:
+            await self._ensure_tun_helper()
         self._start_tun_server_for_sync(spec, svc_key)
 
     def _start_tun_server_for_sync(self, spec: ChannelMux.ServiceSpec, svc_key: "ChannelMux.ServiceKey") -> "ChannelMux.TunDevice":
@@ -6510,6 +6524,21 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
             self._record_tun_receive(peer_id, "open_parse_failed")
             self.log.debug("[TUN/CLI] chan=%s OPEN parse failed", chan)
             return
+        if (self._ensure_tun_helper is not None and self._tun_helper_client is None
+                and int(p[3]) == int(ChannelMux.Proto.TUN) and int(p[6]) == int(ChannelMux.Proto.TUN)):
+            key = (int(peer_id or 0), int(chan))
+            if key not in self._pending_tun_helper_opens:
+                async def start_and_replay() -> None:
+                    try:
+                        await self._ensure_tun_helper()
+                        self._rx_tun_open(chan, payload, peer_id=peer_id)
+                    except Exception as exc:
+                        self.log.warning("[TUN/HELPER] unable to start helper for incoming TUN: %r", exc)
+                    finally:
+                        if self._pending_tun_helper_opens.get(key) is asyncio.current_task():
+                            self._pending_tun_helper_opens.pop(key, None)
+                self._pending_tun_helper_opens[key] = self.loop.create_task(start_and_replay())
+            return
         (
             instance_id,
             connection_seq,
@@ -6788,6 +6817,9 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
         self._rx_tun_data(chan, bytes(assembled), peer_id=peer_id)
 
     def _rx_tun_close(self, chan: int, *, peer_id: Optional[int] = None) -> None:
+        pending = self._pending_tun_helper_opens.pop((int(peer_id or 0), int(chan)), None)
+        if pending is not None:
+            pending.cancel()
         self._remember_closed_mux_channel(chan, ChannelMux.Proto.TUN, peer_id=peer_id)
         if peer_id is not None:
             dev = self._tun_by_peer_chan.pop((int(peer_id), int(chan)), None)
