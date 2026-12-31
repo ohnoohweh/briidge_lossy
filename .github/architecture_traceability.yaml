@@ -33,6 +33,7 @@ ARC-CMP-001:
   # source-migration recovery requires the replacement listener child to own
   # the post-recovery ChannelMux service rather than only SecureLink state.
   integration_tests:
+    - tests/integration/test_large_tcp_proxy_overlay.py::test_large_stream_over_overlay
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_python_peer_linux_swift_secure_link_psk_round_trip
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_linux_swift_address_sanitizer_reports_no_leaks
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_linux_swift_address_sanitizer_webadmin_and_logging_report_no_leaks
