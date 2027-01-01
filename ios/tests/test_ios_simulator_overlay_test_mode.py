@@ -125,3 +125,44 @@ precondition(queue.dropCount() == 0)
     binary = tmp_path / 'packet-queue-test'
     subprocess.run([swiftc, '-DOB_IPSERVER_SWIFT_PROBE', str(ROOT / 'swift/Sources/ObstacleBridgeCore/ObstacleBridgeBoundedDataFIFO.swift'), str(queue_source), str(source), '-o', str(binary)], check=True, capture_output=True, text=True, timeout=60)
     subprocess.run([str(binary)], check=True, capture_output=True, text=True, timeout=10)
+
+
+def test_fake_host_tun_echoes_only_at_packet_boundary():
+    import asyncio
+    from tests.integration.test_ios_simulator_overlay_runtime import fake_host_tun, ipv4_packet
+    from obstacle_bridge.bridge_channelmux import ChannelMux
+
+    received = []
+    returned = []
+    loop = asyncio.new_event_loop()
+    class Mux:
+        def __init__(self):
+            self.loop = loop
+        def _on_local_tun_packet(self, dev, packet):
+            returned.append(packet)
+    mux = Mux()
+    request = ipv4_packet('192.168.106.1', '192.168.106.2', b'packet-test')
+    try:
+        with fake_host_tun(received):
+            dev = ChannelMux._open_tun_device(mux, 'fake', 1400)
+            ChannelMux._write_tun_packet(mux, dev, request)
+            loop.run_until_complete(asyncio.sleep(0))
+        assert received == [request]
+        assert returned == [ipv4_packet('192.168.106.2', '192.168.106.1', b'packet-test')]
+    finally:
+        loop.close()
+
+
+def test_simulator_host_peer_starts_requested_transports_and_echoes():
+    import socket
+    from tests.integration.test_ios_simulator_overlay_runtime import HostPeer, receive_exact
+
+    for transport in ('myudp', 'ws'):
+        with HostPeer(transport) as peer:
+            args = peer.bridge.args
+            assert args.overlay_transport == transport
+            assert not args.admin_web
+            assert (args.ws_own_port if transport == 'ws' else args.udp_own_port) == peer.overlay_port
+            with socket.create_connection(('127.0.0.1', peer.echo_port), timeout=5) as conn:
+                conn.sendall(b'host-peer-proof')
+                assert receive_exact(conn, len(b'host-peer-proof')) == b'host-peer-proof'

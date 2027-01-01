@@ -566,3 +566,12 @@ private final class ProxySession: @unchecked Sendable {
         return Data(buffer[consumed..<buffer.count])
     }
 }
+
+#if OB_IPSERVER_SWIFT_PROBE
+extension ObstacleBridgeProxyServer {
+    // OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_simulator_swift_proxy_provider_via_remote_service
+    static func simulatorTestProxy(port: Int) throws -> ObstacleBridgeProxyServer {
+        try ObstacleBridgeProxyServer(configuration: .init(bindHost: "127.0.0.1", port: port))
+    }
+}
+#endif

@@ -6,6 +6,7 @@ import Foundation
 @objc(OBSimulatorOverlayTestRuntime)
 final class ObstacleBridgeSimulatorOverlayTestRuntime: NSObject {
     private var bridge: PacketTunnelProviderSwiftUDPBridgeProbe?
+    private var proxy: ObstacleBridgeProxyServer?
     private let packets = ObstacleBridgeSimulatorPacketQueue()
 
     private func result(_ payload: [String: Any]) -> String {
@@ -48,6 +49,14 @@ final class ObstacleBridgeSimulatorOverlayTestRuntime: NSObject {
             runtime.setPacketSink { [weak self] packet in
                 self?.packets.append(packet)
             }
+            if let proxyPort = config["proxy_port"] as? Int {
+                guard (1...65535).contains(proxyPort) else {
+                    return result(["ok": false, "error": "invalid proxy port"])
+                }
+                let server = try ObstacleBridgeProxyServer.simulatorTestProxy(port: proxyPort)
+                server.start()
+                proxy = server
+            }
             bridge = runtime
             runtime.start()
             return result(["ok": true])
@@ -59,7 +68,8 @@ final class ObstacleBridgeSimulatorOverlayTestRuntime: NSObject {
     @objc func status() -> String {
         guard let bridge else { return result(["ok": false, "error": "not started"]) }
         let dropped = packets.dropCount()
-        return result(["ok": true, "overlay_connected": bridge.overlayEstablished(), "dropped_packets": dropped])
+        return result(["ok": true, "overlay_connected": bridge.overlayEstablished(), "dropped_packets": dropped,
+                       "proxy": proxy?.snapshot() ?? [:]])
     }
 
     @objc(sendPacketBase64:)
@@ -76,6 +86,8 @@ final class ObstacleBridgeSimulatorOverlayTestRuntime: NSObject {
     @objc func stop() {
         bridge?.stop()
         bridge = nil
+        proxy?.stop()
+        proxy = nil
         packets.clear()
     }
 }

@@ -1426,6 +1426,7 @@ REQ-MUX-001:
   integration_tests:
     - tests/integration/test_ios_simulator_overlay_runtime.py::test_simulator_swift_tcp_and_proxy_overlay
     - tests/integration/test_ios_simulator_overlay_runtime.py::test_simulator_swift_remote_udp_overlay
+    - tests/integration/test_ios_simulator_overlay_runtime.py::test_simulator_swift_proxy_provider_via_remote_service
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_concurrent_tcp_channels
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_linux_native_python_myudp_window_pressure
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_tcp_overlay_shares_throttled_downstream_bandwidth
@@ -1699,6 +1700,7 @@ REQ-MUX-010:
   # second maxima are distinct from the current queued-packet level, while
   # capture remains opt-in and bounded by writer backlog, file size, and retention.
   integration_tests:
+    - tests/integration/test_ios_simulator_overlay_runtime.py::test_simulator_swift_tun_packet_overlay
     - tests/integration/test_ios_e2e.py::test_ios_m3_packet_tunnel_poc_provider_config_round_trips_packets
     - tests/integration/test_ios_e2e.py::test_ios_e2e_app_ws_overlay_udp_service_reaches_linux_peer_udp_echo
     - tests/integration/test_ios_e2e.py::test_ios_e2e_app_ws_secure_link_probe_authenticates_against_host_peer

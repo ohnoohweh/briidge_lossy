@@ -88,12 +88,15 @@ class HostPeer:
             bind_host='127.0.0.1', port=self.proxy_port, allow_http=True, allow_socks5=True,
             egress={'mode': 'direct'}))
         await proxy.start()
-        config = {'overlay_transport': self.transport, 'secure_link_mode': 'off', 'admin_web': False, 'status': False}
+        config = {'runner': {'overlay_transport': self.transport},
+                  'secure_link': {'secure_link': False},
+                  'admin_web': {'admin_web': False}, 'stats_board': {'status': False}}
         if self.transport == 'ws':
-            config.update(ws_bind='127.0.0.1', ws_own_port=self.overlay_port)
+            config['ws_session'] = {'ws_bind': '127.0.0.1', 'ws_own_port': self.overlay_port}
         else:
-            config.update(udp_bind='127.0.0.1', udp_own_port=self.overlay_port)
+            config['udp_session'] = {'udp_bind': '127.0.0.1', 'udp_own_port': self.overlay_port}
         bridge = ObstacleBridgeClient(config)
+        self.bridge = bridge
         try:
             await bridge.start()
             self.ready.set()
@@ -159,6 +162,7 @@ def running_app(directory: Path, config: dict):
                 await_status(directory / 'status.json', lambda x: x.get('stopped'), timeout=8)
             except AssertionError:
                 simctl('terminate', 'booted', APP_ID, check=False)
+                raise
 
 
 def service(name: str, protocol: str, listen_port: int, target_port: int) -> dict:
@@ -242,3 +246,120 @@ def test_simulator_swift_remote_udp_overlay(simulator_app: Path, transport: str)
                             raise
                 assert response == payload
             await_status(simulator_app / 'status.json', lambda x: x.get('udp_echo_received', 0) > 0)
+
+
+@pytest.mark.parametrize('transport', ['myudp', 'ws'])
+@pytest.mark.parametrize('kind', ['http-connect', 'socks5'])
+def test_simulator_swift_proxy_provider_via_remote_service(simulator_app: Path, transport: str, kind: str):
+    with HostPeer(transport) as host:
+        listener_port = unused_port(socket.SOCK_STREAM)
+        proxy_port = unused_port(socket.SOCK_STREAM)
+        while proxy_port == listener_port:
+            proxy_port = unused_port(socket.SOCK_STREAM)
+        config = {'transport': transport, 'peer_host': '127.0.0.1', 'peer_port': host.overlay_port,
+                  'proxy_port': proxy_port,
+                  'runtime_config': {'ws_tls': False, 'ws_path': '/',
+                                     'remote_servers': [service('sim-proxy', 'tcp', listener_port, proxy_port)]}}
+        with running_app(simulator_app, config):
+            deadline = time.monotonic() + 20
+            while True:
+                try:
+                    stream = socket.create_connection(('127.0.0.1', listener_port), timeout=3)
+                    break
+                except OSError:
+                    if time.monotonic() >= deadline:
+                        raise
+                    time.sleep(0.1)
+            with stream:
+                stream.settimeout(30)
+                if kind == 'http-connect':
+                    stream.sendall(f'CONNECT 127.0.0.1:{host.echo_port} HTTP/1.1\r\nHost: 127.0.0.1:{host.echo_port}\r\n\r\n'.encode())
+                    response = b''
+                    while not response.endswith(b'\r\n\r\n'):
+                        response += receive_exact(stream, 1)
+                        assert len(response) < 8192
+                    assert response.startswith(b'HTTP/1.1 200')
+                else:
+                    stream.sendall(b'\x05\x01\x00')
+                    assert receive_exact(stream, 2) == b'\x05\x00'
+                    stream.sendall(b'\x05\x01\x00\x01\x7f\x00\x00\x01' + host.echo_port.to_bytes(2, 'big'))
+                    assert receive_exact(stream, 10)[:2] == b'\x05\x00'
+                payload = b'native-ios-proxy-' + bytes(range(256)) * 32
+                stream.sendall(payload)
+                assert receive_exact(stream, len(payload)) == payload
+            assert bytes(host.received) == payload
+            await_status(simulator_app / 'status.json', lambda x: x.get('proxy', {}).get('accepted_connections', 0) > 0)
+
+
+def simulator_command(directory: Path, action: str, **fields):
+    command_id = f'{time.monotonic_ns()}'
+    temp = directory / 'command.tmp'
+    temp.write_text(json.dumps({'id': command_id, 'action': action, **fields}), encoding='utf-8')
+    temp.replace(directory / 'command.json')
+    return await_status(directory / 'response.json', lambda x: x.get('id') == command_id, timeout=5)
+
+
+def ipv4_packet(source: str, destination: str, payload: bytes) -> bytes:
+    import struct
+    header = bytearray(struct.pack('!BBHHHBBH4s4s', 0x45, 0, 20 + len(payload), 1, 0, 64, 253, 0,
+                                   socket.inet_aton(source), socket.inet_aton(destination)))
+    checksum = sum(struct.unpack('!10H', header))
+    while checksum >> 16:
+        checksum = (checksum & 0xffff) + (checksum >> 16)
+    struct.pack_into('!H', header, 10, (~checksum) & 0xffff)
+    return bytes(header) + payload
+
+
+@contextlib.contextmanager
+def fake_host_tun(received: list[bytes]):
+    """Replace only the Python peer's host TUN boundary with a packet echo."""
+    from unittest.mock import patch
+    from obstacle_bridge.bridge_channelmux import ChannelMux
+
+    def open_device(_mux, ifname, mtu, svc_key=None):
+        return ChannelMux.TunDevice(fd=-1, ifname=ifname, mtu=mtu, service_key=svc_key)
+
+    def write_packet(mux, dev, packet):
+        raw = bytes(packet)
+        received.append(raw)
+        response = ipv4_packet(socket.inet_ntoa(raw[16:20]), socket.inet_ntoa(raw[12:16]), raw[20:])
+        mux.loop.call_soon(mux._on_local_tun_packet, dev, response)
+
+    with contextlib.ExitStack() as stack:
+        stack.enter_context(patch.object(ChannelMux, '_open_tun_device', open_device))
+        stack.enter_context(patch.object(ChannelMux, '_register_tun_reader', lambda *_a, **_kw: None))
+        stack.enter_context(patch.object(ChannelMux, '_close_tun_device', lambda *_a, **_kw: None))
+        stack.enter_context(patch.object(ChannelMux, '_write_tun_packet', write_packet))
+        yield
+
+
+@pytest.mark.parametrize('transport', ['myudp', 'ws'])
+def test_simulator_swift_tun_packet_overlay(simulator_app: Path, transport: str):
+    import base64
+
+    received: list[bytes] = []
+    with fake_host_tun(received), HostPeer(transport) as host:
+        tun = {'name': 'sim-tun',
+               'listen': {'protocol': 'tun', 'ifname': 'simtun', 'mtu': 1400},
+               'target': {'protocol': 'tun', 'ifname': 'hosttun', 'mtu': 1400}}
+        config = {'transport': transport, 'peer_host': '127.0.0.1', 'peer_port': host.overlay_port,
+                  'tunnel_address': '192.168.106.1',
+                  'runtime_config': {'ws_tls': False, 'ws_path': '/', 'own_servers': [tun]}}
+        request = ipv4_packet('192.168.106.1', '192.168.106.2', b'simulated-tun-' + bytes(range(240)) * 5)
+        expected = ipv4_packet('192.168.106.2', '192.168.106.1', request[20:])
+        with running_app(simulator_app, config):
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline and not received:
+                assert simulator_command(simulator_app, 'send_packet', packet=base64.b64encode(request).decode())['ok']
+                time.sleep(0.25)
+            assert received, 'host did not receive a packet through the overlay'
+            assert all(packet == request for packet in received)
+            while time.monotonic() < deadline:
+                result = simulator_command(simulator_app, 'take_packet')
+                if result['packet'] is not None:
+                    assert base64.b64decode(result['packet']) == expected
+                    break
+                time.sleep(0.1)
+            else:
+                pytest.fail('simulator did not receive the TUN packet reply')
+            assert await_status(simulator_app / 'status.json', lambda x: x.get('dropped_packets') == 0)['dropped_packets'] == 0
