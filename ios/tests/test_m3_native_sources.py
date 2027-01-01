@@ -2310,3 +2310,4 @@ def test_simulator_overlay_test_runtime_is_excluded_from_release_build():
     assert 'ObstacleBridgeSecureLinkPskRuntime' in shared
     provider = (root / 'swift/Sources/ObstacleBridgeiOS/PacketTunnelProvider.swift').read_text()
     assert 'test_simulator_packet_queue_preserves_boundaries_and_reports_overflow' in provider
+    assert 'udpOverlayTransportOwner?.forceTransportDisconnectForProbe()' in provider

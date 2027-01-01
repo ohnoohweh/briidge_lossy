@@ -4386,6 +4386,11 @@ private final class SwiftSimpleUDPPeerBridge: @unchecked Sendable {
     func setProbePacketSink(_ sink: @escaping (Data) -> Void) {
         withState { probePacketSink = sink }
     }
+
+    // OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_ios_packet_tunnel_provider_probe_keeps_udp_client_retryable_after_repeated_disconnects
+    func forceTransportDisconnectForProbe() {
+        withState { udpOverlayTransportOwner?.forceTransportDisconnectForProbe() }
+    }
     #endif
 
     private func deliverPacketToSystem(_ packet: Data) {
