@@ -564,6 +564,7 @@ ARC-CMP-003:
     - tests/integration/test_ios_simulator_overlay_runtime.py::test_simulator_swift_remote_udp_overlay
     - tests/integration/test_ios_simulator_overlay_runtime.py::test_simulator_swift_proxy_provider_via_remote_service
     - tests/integration/test_ios_simulator_overlay_runtime.py::test_simulator_swift_tun_packet_overlay
+    - tests/integration/test_ios_simulator_overlay_runtime.py::test_simulator_swift_secure_tcp_overlay
     - tests/integration/test_ios_e2e.py::test_ios_m3_packet_tunnel_poc_provider_config_round_trips_packets
     - tests/integration/test_ios_simulator_e2e.py::test_ios_simulator_e2e_app_ws_overlay_udp_service_reaches_macos_peer_udp_echo
     - tests/integration/test_linux_elevated.py::test_overlay_e2e_linux_elevated_tun_over_myudp_packet_carry

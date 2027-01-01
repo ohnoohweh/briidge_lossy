@@ -107,9 +107,17 @@ def run(directory: Path, backend: Any, *, timeout: float = 180, poll_interval: f
 def run_native() -> int:
     import sys
 
-    if sys.platform != 'ios' or not os.environ.get('SIMULATOR_DEVICE_NAME'):
-        raise RuntimeError('simulator overlay test mode requires iOS Simulator')
-    from rubicon.objc import ObjCClass
+    directory = Path.home() / 'Documents' / '.obstaclebridge-simulator-overlay-test'
+    try:
+        if sys.platform != 'ios' or not os.environ.get('SIMULATOR_DEVICE_NAME'):
+            raise RuntimeError('simulator overlay test mode requires iOS Simulator')
+        from rubicon.objc import ObjCClass
 
-    backend = ObjCClass('OBSimulatorOverlayTestRuntime').alloc().init()
-    return run(Path.home() / 'Documents' / '.obstaclebridge-simulator-overlay-test', backend)
+        backend = ObjCClass('OBSimulatorOverlayTestRuntime').alloc().init()
+        return run(directory, backend)
+    except Exception as exc:
+        directory.mkdir(parents=True, exist_ok=True)
+        _write_json(directory / 'status.json', {
+            'ok': False, 'error': f'{type(exc).__name__}: {exc}', 'traceback': traceback.format_exc(),
+        })
+        return 1

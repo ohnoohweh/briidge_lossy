@@ -513,10 +513,6 @@ class ObstacleBridgeIOSApp:
 
 
 def _run_probe_mode(argv: list[str]) -> int | None:
-    if "--simulator-overlay-test" in argv:
-        from .simulator_overlay_test import run_native
-
-        return run_native()
     probe_flags = {
         "--host-websocket-probe",
         "--ws-udp-echo-probe",
@@ -563,6 +559,16 @@ def main(argv: list[str] | None = None):
         class _TogaObstacleBridgeApp(toga.App):
             def startup(self):
                 log_event(ObstacleBridgeIOSApp.DOCUMENTS_ROOT, "toga.startup_entered")
+                if "--simulator-overlay-test" in args:
+                    import threading
+                    from .simulator_overlay_test import run_native
+
+                    window = toga.MainWindow(title="ObstacleBridge simulator test")
+                    window.content = toga.Label("Simulator overlay test is running")
+                    self.main_window = window
+                    window.show()
+                    threading.Thread(target=run_native, name="ios-simulator-overlay-test", daemon=True).start()
+                    return
                 bridge_app = ObstacleBridgeIOSApp()
                 safe_pack_keys = {
                     "direction",

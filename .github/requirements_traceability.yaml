@@ -204,6 +204,7 @@ REQ-AUT-001:
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_ws_secure_link_psk_listener_two_clients
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_ws_secure_link_psk_listener_two_clients_peer_traffic_stats_are_scoped
     - tests/integration/test_ios_e2e.py::test_ios_e2e_app_ws_secure_link_probe_authenticates_against_host_peer
+    - tests/integration/test_ios_simulator_overlay_runtime.py::test_simulator_swift_secure_tcp_overlay
     - tests/integration/test_ios_simulator_e2e.py::test_ios_simulator_e2e_app_ws_secure_link_client_authenticates_and_is_visible_via_host_webadmin_api
   unit_tests:
     - tests/unit/test_secure_link_psk.py::test_psk_handshake_and_protected_data_flow_over_wrapped_inner_session

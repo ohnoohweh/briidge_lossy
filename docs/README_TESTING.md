@@ -615,24 +615,32 @@ iOS integration testing is shaped differently from the desktop/Linux E2E harness
 
 Current iOS lanes:
 
-- The test-only simulator build exercises the iOS Swift overlay, TCP, native proxy, remote UDP, and simulated TUN packets against a host peer; it does not start a system VPN or validate `NEPacketTunnelFlow`.
-
+- [tests/integration/test_ios_simulator_overlay_runtime.py](../tests/integration/test_ios_simulator_overlay_runtime.py): the test-only simulator build starts the Swift extension overlay bridge in the containing app and exercises TCP, both host and iOS proxy services, remote UDP, PSK SecureLink, and simulated IPv4/IPv6 TUN packet delivery against a Python host peer over MyUDP and WebSocket. The accompanying workflow builds and runs this lane on hosted macOS. It does not start a system VPN or validate `NEPacketTunnelFlow`; actual simulator execution remains to be qualified.
 - `ios/tests/*`: Python-level unit/facade tests for the iOS companion-app modules. These do not launch an iOS app. The source-guard slice also pins iOS packaging metadata such as local-networking App Transport Security allowance for the WebAdmin WebView and the Network Extension `/api/tun-routing/status` verification payload, including TUN config status plus background-refreshed internal peer/global ICMP verification.
-- [tests/integration/test_ios_e2e.py](../tests/integration/test_ios_e2e.py): host-side integration for the M3 packet-flow contract. It starts a loopback TCP packet-frame peer on macOS and runs a simulated `NEPacketTunnelFlow` adapter in Python. It also starts a host-side ObstacleBridge WS listener plus stimulation targets, then runs the standalone iOS E2E harness code to validate both WS-overlay UDP carriage and WS SecureLink PSK authentication against the host listener. These cases prove app/native provider configuration and iOS-harness bridge behavior without requiring Apple Network Extension entitlements.
 - [tests/integration/test_ios_e2e.py](../tests/integration/test_ios_e2e.py): host-side integration for the M3 packet-flow contract. It starts a loopback TCP packet-frame peer on macOS and runs a simulated `NEPacketTunnelFlow` adapter in Python. It also starts a host-side ObstacleBridge WS listener plus stimulation targets, then runs the standalone iOS E2E harness code to validate both WS-overlay UDP carriage and WS SecureLink PSK authentication against the host listener. These cases also pin forwarded iOS remote-admin HTTP plus `/api/live` behavior on the myUDP packet-tunnel path so the admin TCP publish surface stays reachable while the packet-tunnel runtime serves live status.
-- [tests/integration/test_ios_simulator_e2e.py](../tests/integration/test_ios_simulator_e2e.py): opt-in simulator integration. Pytest starts host-side stimulation services on macOS, builds/updates the standalone Briefcase iOS E2E app, installs that test application into the simulator, launches it, and reads the probe report from the E2E app data container. The implemented simulator probes are host WebSocket reachability, WS overlay UDP service to host UDP echo, and WS SecureLink PSK authentication that is confirmed through the host WebAdmin API.
+- [tests/integration/test_ios_simulator_e2e.py](../tests/integration/test_ios_simulator_e2e.py): older opt-in probes depend on a standalone E2E app target that has been removed. Their host-side helpers remain available, but this lane needs migration before it can run as documented.
 - R005.4b device acceptance is qualified with the signed normal app plus `IPServer` extension on a physical iPhone. It authenticates to a host-side peer and is inspected through its overlay-published WebAdmin TCP service. This replaces simulator acceptance because the available simulator hosts cannot reliably supply the required resources; the simulator test remains an optional, narrower smoke.
 - The device status build object is generated at build time and carries the first eight characters of the Git commit, dirty, diff, and timestamp provenance into the `IPServer` response. Python source-checkout, Linux, and macOS build identities use the same eight-character commit format. The container app and embedded `IPServer` extension share the same numeric `CFBundleVersion`; device build warnings about mismatched versions are failures to fix before qualifying the run.
 - Optional TestFlight release housekeeping records the signed archive's identity and upload reference for the R005.4b-qualified source revision; it is not a development blocker and does not repeat the device SecureLink/WebAdmin scenario.
 
-The current simulator smoke uses a separate Briefcase-built test application, `com.obstaclebridge.obstacle-bridge-ios-e2e`. macOS-side pytest owns the echo/stimulation services. The simulator E2E app is the client that reaches back to the macOS host over loopback networking. When the Packet Tunnel Provider is wired into Xcode, it should be a Network Extension target inside the ObstacleBridge iOS app product, while the E2E app remains a test harness outside that product.
+The simulator overlay lane uses the main app with explicitly test-only Swift sources and a private simulator-container control directory. The macOS host runs a Python peer and echo services. The TUN case uses simulated packet boundaries; it does not demonstrate system VPN routing, Network Extension lifecycle, entitlements, or device background behavior. Physical-device acceptance uses the signed unmodified app and extension.
 
-Important distinction:
+To reproduce the CI lane on macOS with Xcode and an available booted simulator:
 
-- The current simulator tests launch `obstacle_bridge_ios_e2e` with probe arguments such as `--host-websocket-probe` and `--ws-udp-echo-probe`, so the test framework lives in a separate app bundle instead of adding hidden diagnostic behavior to the ObstacleBridge app. These are still simulator networking and bridge-service smokes, not equivalent to the future unmodified-app acceptance lane.
-- The same standalone E2E app also supports `--runtime-config`, which lets the simulator boot a full packaged runtime from JSON config and keep it alive long enough for host-side checks such as WebAdmin probing and `remote_servers` exposure verification.
-- The preferred acceptance direction for iOS is to run the program under test unmodified: install the normal app, provision profiles/configuration through the same app storage or user-facing app path that production uses, start the normal app or Network Extension target through iOS mechanisms, and stimulate it only from outside through host services, simulator APIs, UI automation, or `NETunnelProviderManager`.
-- Test-only iOS modes must be treated like the failure-injection policy below: narrowly scoped, explicitly named, excluded from claims that require the unmodified shipped surface, and replaced by normal-entrypoint tests once the app has enough production control surface to support them.
+```bash
+python -m pip install -e '.[test]' briefcase
+ios/scripts/create_ios_xcode_project.sh --no-input
+python ios/scripts/enable_ios_simulator_overlay_test_mode.py ios/build/obstacle_bridge_ios/ios/xcode/ObstacleBridge.xcodeproj/project.pbxproj
+xcodebuild -project ios/build/obstacle_bridge_ios/ios/xcode/ObstacleBridge.xcodeproj \
+  -scheme ObstacleBridge -configuration Debug -destination 'generic/platform=iOS Simulator' \
+  -derivedDataPath ios/build/simulator-overlay-tests ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
+  'OTHER_SWIFT_FLAGS=$(inherited) -DOB_IPSERVER_SWIFT_PROBE' build
+OBSTACLEBRIDGE_RUN_IOS_SIMULATOR=1 \
+OB_IOS_SIMULATOR_TEST_APP="$PWD/ios/build/simulator-overlay-tests/Build/Products/Debug-iphonesimulator/ObstacleBridge.app" \
+  pytest -vv tests/integration/test_ios_simulator_overlay_runtime.py
+```
+
+Generate a fresh project for any normal device or release build; do not reuse the patched simulator test project.
 
 Current testing gap:
 
@@ -645,7 +653,7 @@ TODO:
 Target iOS E2E shape:
 
 - macOS pytest starts one or more real host-side ObstacleBridge peers plus echo/stimulation services, as the Linux suite does.
-- A signed physical iPhone contains the normal ObstacleBridge iOS app and its embedded Network Extension target for R005.4b product qualification. The simulator may still contain the standalone E2E app when the lane needs test-only probes.
+- A signed physical iPhone contains the normal ObstacleBridge iOS app and its embedded Network Extension target for R005.4b product qualification. The simulator overlay lane uses the main app with its dedicated test-only build configuration.
 - The test provisions the iOS profile through normal app/profile storage or UI automation.
 - The test starts the iOS app or tunnel through normal iOS APIs.
 - Assertions come from external effects: host peer connection state, WebSocket/TCP traffic crossing, and redacted `/api/status` plus `/api/peers` JSON read through the authenticated overlay-published device WebAdmin service. The phone's internal `127.0.0.1:18080` listener is not host-reachable and is not used as acceptance evidence.

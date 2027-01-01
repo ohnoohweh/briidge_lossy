@@ -121,7 +121,7 @@ precondition(queue.dropCount() == 0)
 ''')
     adapter = (ROOT / 'swift/Sources/ObstacleBridgeAppleShared/ObstacleBridgeAppleOverlayChannelAdapter.swift').read_text()
     queue_source = tmp_path / 'queue.swift'
-    queue_source.write_text(adapter[adapter.index('#if OB_IPSERVER_SWIFT_PROBE\nimport Foundation\n'):])
+    queue_source.write_text('import Foundation\n' + adapter[adapter.index('/// Bounded packet-preserving queue'):adapter.rindex('#endif')])
     binary = tmp_path / 'packet-queue-test'
     subprocess.run([swiftc, '-DOB_IPSERVER_SWIFT_PROBE', str(ROOT / 'swift/Sources/ObstacleBridgeCore/ObstacleBridgeBoundedDataFIFO.swift'), str(queue_source), str(source), '-o', str(binary)], check=True, capture_output=True, text=True, timeout=60)
     subprocess.run([str(binary)], check=True, capture_output=True, text=True, timeout=10)
@@ -129,7 +129,7 @@ precondition(queue.dropCount() == 0)
 
 def test_fake_host_tun_echoes_only_at_packet_boundary():
     import asyncio
-    from tests.integration.test_ios_simulator_overlay_runtime import fake_host_tun, ipv4_packet
+    from tests.integration.test_ios_simulator_overlay_runtime import fake_host_tun, ipv4_packet, ipv6_packet
     from obstacle_bridge.bridge_channelmux import ChannelMux
 
     received = []
@@ -149,6 +149,15 @@ def test_fake_host_tun_echoes_only_at_packet_boundary():
             loop.run_until_complete(asyncio.sleep(0))
         assert received == [request]
         assert returned == [ipv4_packet('192.168.106.2', '192.168.106.1', b'packet-test')]
+        received.clear()
+        returned.clear()
+        request6 = ipv6_packet('fd20:106::1', 'fd20:106::2', b'packet-test-v6')
+        with fake_host_tun(received):
+            dev = ChannelMux._open_tun_device(mux, 'fake', 1400)
+            ChannelMux._write_tun_packet(mux, dev, request6)
+            loop.run_until_complete(asyncio.sleep(0))
+        assert received == [request6]
+        assert returned == [ipv6_packet('fd20:106::2', 'fd20:106::1', b'packet-test-v6')]
     finally:
         loop.close()
 
@@ -166,3 +175,47 @@ def test_simulator_host_peer_starts_requested_transports_and_echoes():
             with socket.create_connection(('127.0.0.1', peer.echo_port), timeout=5) as conn:
                 conn.sendall(b'host-peer-proof')
                 assert receive_exact(conn, len(b'host-peer-proof')) == b'host-peer-proof'
+    with HostPeer('ws', psk='test-only-psk') as peer:
+        assert peer.bridge.args.secure_link is True
+        assert peer.bridge.args.secure_link_mode == 'psk'
+
+
+def test_native_controller_reports_unavailable_simulator(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(simulator_overlay_test.Path, 'home', lambda: tmp_path)
+    monkeypatch.setattr(sys, 'platform', 'linux')
+    assert simulator_overlay_test.run_native() == 1
+    report = json.loads((tmp_path / 'Documents/.obstaclebridge-simulator-overlay-test/status.json').read_text())
+    assert report['ok'] is False
+    assert 'requires iOS Simulator' in report['error']
+
+
+def test_simulator_mode_starts_controller_without_blocking_app_startup(monkeypatch):
+    import types
+    from obstacle_bridge_ios import app
+
+    started = threading.Event()
+    release = threading.Event()
+    def run_native():
+        started.set()
+        release.wait(3)
+        return 0
+    class App:
+        def __init__(self, *_args):
+            pass
+    class Window:
+        def __init__(self, **_kwargs):
+            self.shown = False
+        def show(self):
+            self.shown = True
+    monkeypatch.setattr(app, 'toga', types.SimpleNamespace(App=App, MainWindow=Window, Label=lambda value: value))
+    monkeypatch.setattr(app, '_configure_ios_safe_locale', lambda: None)
+    monkeypatch.setattr(app, '_consume_log_cleanup_request', lambda *_: False)
+    monkeypatch.setattr(app, 'log_event', lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(simulator_overlay_test, 'run_native', run_native)
+    instance = app.main(['--simulator-overlay-test'])
+    try:
+        instance.startup()
+        assert instance.main_window.shown
+        assert started.wait(1)
+    finally:
+        release.set()

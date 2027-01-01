@@ -58,6 +58,16 @@ extension ObstacleBridgeOverlayChannelCore {
 #if OB_IPSERVER_SWIFT_PROBE
 import Foundation
 
+extension ObstacleBridgeOverlayChannelCore {
+    static func simulatorTestSecureAdapter(psk: String) -> ObstacleBridgeOverlayLayerTransportAdapter {
+        ObstacleBridgeOverlayLayerTransportAdapter(
+            secureLinkAdapter: ObstacleBridgeSecureLinkPskTransportAdapter(
+                runtime: ObstacleBridgeSecureLinkPskRuntime(clientMode: true, psk: psk)
+            )
+        )
+    }
+}
+
 /// Bounded packet-preserving queue used only by the simulator test build.
 final class ObstacleBridgeSimulatorPacketQueue {
     private let lock = NSLock()

@@ -31,6 +31,12 @@ final class ObstacleBridgeSimulatorOverlayTestRuntime: NSObject {
             }
             let runtimeConfig = config["runtime_config"] as? [String: Any] ?? [:]
             let flattened = ObstacleBridgeRuntimeConfig.flatten(runtimeConfig)
+            let adapter: ObstacleBridgeOverlayLayerTransportAdapter?
+            if let psk = config["secure_link_psk"] as? String, !psk.isEmpty {
+                adapter = ObstacleBridgeOverlayChannelCore.simulatorTestSecureAdapter(psk: psk)
+            } else {
+                adapter = nil
+            }
             let runtime = try PacketTunnelProviderSwiftUDPBridgeProbe(
                 runtimeMode: "swift_udp",
                 bindHost: "127.0.0.1",
@@ -44,7 +50,8 @@ final class ObstacleBridgeSimulatorOverlayTestRuntime: NSObject {
                 tcpServiceSpecs: ObstacleBridgeRuntimeConfig.localTCPServiceSpecs(from: flattened),
                 udpServiceSpecs: ObstacleBridgeRuntimeConfig.localUDPServiceSpecs(from: flattened),
                 overlayTransport: transport,
-                runtimeConfigOverrides: runtimeConfig
+                runtimeConfigOverrides: runtimeConfig,
+                overlayLayerTransportAdapter: adapter
             )
             runtime.setPacketSink { [weak self] packet in
                 self?.packets.append(packet)
@@ -69,7 +76,7 @@ final class ObstacleBridgeSimulatorOverlayTestRuntime: NSObject {
         guard let bridge else { return result(["ok": false, "error": "not started"]) }
         let dropped = packets.dropCount()
         return result(["ok": true, "overlay_connected": bridge.overlayEstablished(), "dropped_packets": dropped,
-                       "proxy": proxy?.snapshot() ?? [:]])
+                       "proxy": proxy?.snapshot() ?? [:], "secure_link": bridge.secureLinkStatus()])
     }
 
     @objc(sendPacketBase64:)

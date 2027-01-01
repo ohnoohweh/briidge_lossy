@@ -53,3 +53,13 @@ jobs:
           OBSTACLEBRIDGE_RUN_IOS_SIMULATOR: '1'
           OB_IOS_SIMULATOR_TEST_APP: ${{ github.workspace }}/ios/build/simulator-overlay-tests/Build/Products/Debug-iphonesimulator/ObstacleBridge.app
         run: python -m pytest -vv --timeout=150 tests/integration/test_ios_simulator_overlay_runtime.py
+      - name: Collect simulator diagnostics
+        if: failure()
+        run: |
+          xcrun simctl spawn booted log show --last 15m --style compact --predicate 'process == "ObstacleBridge"' > simulator-overlay.log 2>&1 || true
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ios-simulator-overlay-log
+          path: simulator-overlay.log
+          if-no-files-found: ignore

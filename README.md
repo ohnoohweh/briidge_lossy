@@ -1683,7 +1683,7 @@ Current snapshot from `python3 scripts/report_product_traceability.py`:
 | --- | ---: | ---: |
 | Python CLI/runtime, including macOS Python | `85` | `1278` |
 | macOS Swift app | `1` | `102` |
-| iOS app/extension | `31` | `246` |
+| iOS app/extension | `33` | `260` |
 
 #### Requirement traceability
 
@@ -1691,7 +1691,7 @@ Current snapshot from `python3 scripts/report_product_traceability.py`:
 | --- | ---: | ---: | ---: |
 | Python CLI/runtime, including macOS Python | `82/94 = 87.2%` | `92/94 = 97.9%` | `92/94 = 97.9%` |
 | macOS Swift app | `5/94 = 5.3%` | `14/94 = 14.9%` | `19/94 = 20.2%` |
-| iOS app/extension | `10/94 = 10.6%` | `27/94 = 28.7%` | `29/94 = 30.9%` |
+| iOS app/extension | `10/94 = 10.6%` | `28/94 = 29.8%` | `30/94 = 31.9%` |
 
 #### Architecture traceability
 
@@ -1752,7 +1752,7 @@ Important caveat:
 - The iOS E2E testing set is tracked separately from the bridge.py shared gate:
   - host-side iOS E2E/runtime contract coverage: `pytest -q tests/integration/test_ios_e2e.py`, including the myUDP packet-tunnel remote-admin regression that exercises forwarded `/api/status`, `/api/live`, and WebAdmin asset reachability without stalling the iOS bridge queue behind TUN verification waits
   - the simulator test-build lane exercises the iOS Swift overlay and simulated TUN against a Python host peer; VPN and system TUN acceptance remain device-only
-  - opt-in simulator coverage for the standalone Briefcase E2E app: `OBSTACLEBRIDGE_RUN_IOS_SIMULATOR=1 pytest -q tests/integration/test_ios_simulator_e2e.py -m ios_simulator`
+  - opt-in simulator overlay coverage uses the test-only app build and commands in `docs/README_TESTING.md`
   - focused iOS companion/E2E Python tests: `pytest -q ios/tests`
 - Recent validation for this branch used the Windows-local unit suite, the Windows `windows_only` subset, the Windows elevated TUN subset, and the Linux shared integration subset; the dedicated Linux elevated subset is part of the split CI expectation as well.
 - The Linux shared integration subset is currently validated with the runtime-generated localhost TLS fixture set, availability-aware loopback allocation, and bounded listener-service recovery probes after peer replacement; concurrent native Admin cases use distinct loopback addresses as well as ports.

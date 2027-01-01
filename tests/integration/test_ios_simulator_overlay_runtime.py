@@ -27,8 +27,9 @@ def unused_port(kind: int) -> int:
 
 
 class HostPeer:
-    def __init__(self, transport: str) -> None:
+    def __init__(self, transport: str, psk: str | None = None) -> None:
         self.transport = transport
+        self.psk = psk
         self.overlay_port = unused_port(socket.SOCK_DGRAM if transport == 'myudp' else socket.SOCK_STREAM)
         self.echo_port = unused_port(socket.SOCK_STREAM)
         self.proxy_port = unused_port(socket.SOCK_STREAM)
@@ -91,6 +92,8 @@ class HostPeer:
         config = {'runner': {'overlay_transport': self.transport},
                   'secure_link': {'secure_link': False},
                   'admin_web': {'admin_web': False}, 'stats_board': {'status': False}}
+        if self.psk is not None:
+            config['secure_link'] = {'secure_link': True, 'secure_link_mode': 'psk', 'secure_link_psk': self.psk}
         if self.transport == 'ws':
             config['ws_session'] = {'ws_bind': '127.0.0.1', 'ws_own_port': self.overlay_port}
         else:
@@ -160,9 +163,8 @@ def running_app(directory: Path, config: dict):
             temp.replace(directory / 'command.json')
             try:
                 await_status(directory / 'status.json', lambda x: x.get('stopped'), timeout=8)
-            except AssertionError:
+            finally:
                 simctl('terminate', 'booted', APP_ID, check=False)
-                raise
 
 
 def service(name: str, protocol: str, listen_port: int, target_port: int) -> dict:
@@ -310,6 +312,13 @@ def ipv4_packet(source: str, destination: str, payload: bytes) -> bytes:
     return bytes(header) + payload
 
 
+def ipv6_packet(source: str, destination: str, payload: bytes) -> bytes:
+    import struct
+    return (struct.pack('!IHBB', 6 << 28, len(payload), 253, 64)
+            + socket.inet_pton(socket.AF_INET6, source)
+            + socket.inet_pton(socket.AF_INET6, destination) + payload)
+
+
 @contextlib.contextmanager
 def fake_host_tun(received: list[bytes]):
     """Replace only the Python peer's host TUN boundary with a packet echo."""
@@ -322,7 +331,10 @@ def fake_host_tun(received: list[bytes]):
     def write_packet(mux, dev, packet):
         raw = bytes(packet)
         received.append(raw)
-        response = ipv4_packet(socket.inet_ntoa(raw[16:20]), socket.inet_ntoa(raw[12:16]), raw[20:])
+        if raw[0] >> 4 == 6:
+            response = raw[:8] + raw[24:40] + raw[8:24] + raw[40:]
+        else:
+            response = ipv4_packet(socket.inet_ntoa(raw[16:20]), socket.inet_ntoa(raw[12:16]), raw[20:])
         mux.loop.call_soon(mux._on_local_tun_packet, dev, response)
 
     with contextlib.ExitStack() as stack:
@@ -334,7 +346,8 @@ def fake_host_tun(received: list[bytes]):
 
 
 @pytest.mark.parametrize('transport', ['myudp', 'ws'])
-def test_simulator_swift_tun_packet_overlay(simulator_app: Path, transport: str):
+@pytest.mark.parametrize('family', ['ipv4', 'ipv6'])
+def test_simulator_swift_tun_packet_overlay(simulator_app: Path, transport: str, family: str):
     import base64
 
     received: list[bytes] = []
@@ -345,8 +358,13 @@ def test_simulator_swift_tun_packet_overlay(simulator_app: Path, transport: str)
         config = {'transport': transport, 'peer_host': '127.0.0.1', 'peer_port': host.overlay_port,
                   'tunnel_address': '192.168.106.1',
                   'runtime_config': {'ws_tls': False, 'ws_path': '/', 'own_servers': [tun]}}
-        request = ipv4_packet('192.168.106.1', '192.168.106.2', b'simulated-tun-' + bytes(range(240)) * 5)
-        expected = ipv4_packet('192.168.106.2', '192.168.106.1', request[20:])
+        payload = b'simulated-tun-' + bytes(range(240)) * 5
+        if family == 'ipv4':
+            request = ipv4_packet('192.168.106.1', '192.168.106.2', payload)
+            expected = ipv4_packet('192.168.106.2', '192.168.106.1', payload)
+        else:
+            request = ipv6_packet('fd20:106::1', 'fd20:106::2', payload)
+            expected = ipv6_packet('fd20:106::2', 'fd20:106::1', payload)
         with running_app(simulator_app, config):
             deadline = time.monotonic() + 20
             while time.monotonic() < deadline and not received:
@@ -363,3 +381,31 @@ def test_simulator_swift_tun_packet_overlay(simulator_app: Path, transport: str)
             else:
                 pytest.fail('simulator did not receive the TUN packet reply')
             assert await_status(simulator_app / 'status.json', lambda x: x.get('dropped_packets') == 0)['dropped_packets'] == 0
+
+
+@pytest.mark.parametrize('transport', ['myudp', 'ws'])
+def test_simulator_swift_secure_tcp_overlay(simulator_app: Path, transport: str):
+    psk = 'simulator-test-only-psk'
+    with HostPeer(transport, psk=psk) as host:
+        local_port = unused_port(socket.SOCK_STREAM)
+        config = {'transport': transport, 'peer_host': '127.0.0.1', 'peer_port': host.overlay_port,
+                  'secure_link_psk': psk,
+                  'runtime_config': {'ws_tls': False, 'ws_path': '/',
+                                     'own_servers': [service('sim-secure-tcp', 'tcp', local_port, host.echo_port)]}}
+        with running_app(simulator_app, config):
+            await_status(simulator_app / 'status.json', lambda x: x.get('secure_link', {}).get('authenticated'), timeout=30)
+            deadline = time.monotonic() + 15
+            while True:
+                try:
+                    stream = socket.create_connection(('127.0.0.1', local_port), timeout=3)
+                    break
+                except OSError:
+                    if time.monotonic() >= deadline:
+                        raise
+                    time.sleep(0.1)
+            with stream:
+                stream.settimeout(30)
+                payload = b'protected-ios-overlay-' + bytes(range(256)) * 32
+                stream.sendall(payload)
+                assert receive_exact(stream, len(payload)) == payload
+            assert bytes(host.received) == payload

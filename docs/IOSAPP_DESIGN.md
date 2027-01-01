@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This document describes how ObstacleBridge can grow into an iOS application that reuses as much of the current Python runtime as iOS realistically allows.
+This document describes the iOS app, its Swift packet-tunnel runtime, and its relationship to the shared ObstacleBridge protocol and Python implementation.
 
 The target product is an iPhone/iPad app that can:
 
@@ -53,7 +53,7 @@ Sample-derived implementation recipes:
 - The extension principal class should follow the standard packet-tunnel form `$(PRODUCT_MODULE_NAME).PacketTunnelProvider` in the extension `Info.plist`.
 - `PacketTunnelProvider.startTunnel` should be the single owner of runtime startup. It reads `providerConfiguration`, applies `NEPacketTunnelNetworkSettings`, starts the ObstacleBridge runtime, starts packet/service loops, and calls the completion handler only after those startup steps are complete.
 - `PacketTunnelProvider.stopTunnel` should be the single owner of runtime shutdown. It must stop WebAdmin, ChannelMux, SecureLink, packet readers, and transport sessions before completing.
-- The app must communicate with the extension through `NETunnelProviderSession.sendProviderMessage` and shared App Group storage, not by directly owning the Python runtime that carries traffic.
+- The app communicates with the extension through `NETunnelProviderSession.sendProviderMessage` and shared App Group storage; the extension owns the production traffic runtime.
 - Extension diagnostics must be written from the extension process, because foreground-app logs cannot prove that the packet tunnel provider started or stayed alive.
 
 Persisted packet-tunnel profile rule discovered on device:
@@ -170,15 +170,15 @@ Design impact:
 - BeeWare is not the substitute for Apple’s packet tunnel lifecycle.
 - The packet tunnel extension remains the durable runtime host for live networking behavior.
 
-### Outcome 2: Embedded Python In The Packet Tunnel Extension Works
+### Outcome 2: The Packet Tunnel Uses The Swift Runtime
 
-The project no longer needs to treat embedded Python in the extension as only a speculative option. The current `IPServer` extension boots the shared Python runtime, runs WebAdmin, ChannelMux, SecureLink, and lower transport layers, and stays alive independently from the foreground app.
+The `IPServer` extension runs the Swift WebAdmin, ChannelMux, SecureLink, and transport layers and stays alive independently from the foreground app. The containing app still uses BeeWare/Python for its app shell.
 
 Design impact:
 
-- The project keeps a single protocol/runtime implementation across desktop and iOS for the current product path.
-- Swift remains the owner of the native extension lifecycle, tunnel settings, and app/provider messaging boundary.
-- Python remains the owner of the reusable ObstacleBridge protocol/runtime logic.
+- Shared Swift Core supplies protocol and runtime components used by the iOS extension and other Swift products.
+- Swift owns the extension lifecycle, traffic runtime, tunnel settings, and app/provider messaging boundary.
+- Python and Swift implementations retain interoperability and behavior parity through shared test evidence.
 
 ### Outcome 3: The Containing App Must Not Own The Traffic Runtime
 
@@ -202,7 +202,7 @@ Design impact:
 
 - Foreground-app lifetime and tunnel lifetime are separate concerns.
 - App restart, app suspension, Safari access, and VPN status must all be reasoned about through the extension boundary, not the app process.
-- A proposed simulator-only test mode may host the runtime in the containing
+- A simulator-only test build may host the runtime in the containing
   app to exercise shared functionality. It does not change production ownership
   or demonstrate extension lifecycle behavior; see the testing strategy.
 
@@ -1391,7 +1391,7 @@ configuration, wait for an explicit readiness signal, and connect it to a real
 ObstacleBridge peer and echo targets on the macOS host. The initial scenarios
 cover TCP, HTTP CONNECT and SOCKS5 through TCP, the iOS Swift proxy through a
 remote TCP service, and remote UDP over MyUDP and WebSocket. The UDP echo target
-runs in the simulator app. The iOS extension does
+runs in the simulator app. A separate TCP case uses PSK SecureLink. The iOS extension does
 not currently start local UDP own-server listeners, so this harness does not
 claim that direction. The test controller and native entry points are limited
 to simulator test builds. Additional coverage for both directions, larger
@@ -1399,9 +1399,9 @@ payloads, and other supported transports remains to be validated. The
 standalone E2E app target referenced by older tests has been removed.
 
 The test bridge exposes packet injection and a bounded packet sink at the Swift
-runtime boundary. The IPv4 TUN test uses a real Python overlay peer with its
+runtime boundary. The IPv4 and IPv6 TUN tests use a real Python overlay peer with its
 host TUN boundary replaced by a packet echo, and checks packet delivery in both
-directions. IPv6 and further packet-size cases remain to be qualified. The
+directions. Further packet-size cases remain to be qualified. The
 adapter preserves packet boundaries and exercises the same packet framing and
 routing logic as the production adapter. The adapter and its controls are
 test-only.
@@ -1655,7 +1655,7 @@ The following are now part of the working iOS design baseline:
 - a containing `ObstacleBridge` app and an `IPServer` packet-tunnel extension target
 - `NETunnelProviderManager` profile install/reuse/start flows from the app
 - a stable app-to-extension control path using provider messages and App Group files
-- embedded Python runtime startup inside the extension
+- Swift runtime startup inside the extension
 - extension-owned WebAdmin, ChannelMux, SecureLink, and transport runtime ownership
 - config synchronization between app-visible `Documents` storage and the shared App Group boundary
 - extension log harvesting back into the app-visible `Documents/logs`
