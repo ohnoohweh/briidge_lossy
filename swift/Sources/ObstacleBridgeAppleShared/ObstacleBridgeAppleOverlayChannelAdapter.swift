@@ -59,6 +59,7 @@ extension ObstacleBridgeOverlayChannelCore {
 import Foundation
 
 extension ObstacleBridgeOverlayChannelCore {
+    // The test app constructs the adapter before starting its serial owner.
     static func simulatorTestOverlayAdapter(psk: String?) -> ObstacleBridgeOverlayLayerTransportAdapter {
         let secure = psk.map {
             ObstacleBridgeSecureLinkPskTransportAdapter(

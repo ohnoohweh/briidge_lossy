@@ -5188,6 +5188,7 @@ final class PacketTunnelProviderSwiftUDPBridgeProbe {
         bridge.overlayEstablishedForProbe()
     }
 
+    // OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_simulator_swift_tun_packet_overlay
     func applicationReady() -> Bool {
         bridge.tunnelInflowAllowed()
     }
