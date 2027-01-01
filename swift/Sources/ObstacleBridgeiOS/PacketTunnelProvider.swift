@@ -5090,7 +5090,7 @@ extension PacketTunnelProvider {
     ) throws -> SwiftSimpleUDPPeerBridge {
         var runtimeConfig: [String: Any] = [
             "overlay_transport": overlayTransport,
-            "secure_link": overlayLayerTransportAdapter != nil,
+            "secure_link": overlayLayerTransportAdapter?.secureLinkStatusSnapshot() != nil,
         ]
         for (key, value) in runtimeConfigOverrides {
             runtimeConfig[key] = value
@@ -5186,6 +5186,10 @@ final class PacketTunnelProviderSwiftUDPBridgeProbe {
 
     func overlayEstablished() -> Bool {
         bridge.overlayEstablishedForProbe()
+    }
+
+    func applicationReady() -> Bool {
+        bridge.tunnelInflowAllowed()
     }
 
     func sendTunPacket(_ packet: Data) {

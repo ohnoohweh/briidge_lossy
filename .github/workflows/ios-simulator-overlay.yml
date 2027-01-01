@@ -52,7 +52,7 @@ jobs:
         env:
           OBSTACLEBRIDGE_RUN_IOS_SIMULATOR: '1'
           OB_IOS_SIMULATOR_TEST_APP: ${{ github.workspace }}/ios/build/simulator-overlay-tests/Build/Products/Debug-iphonesimulator/ObstacleBridge.app
-        run: python -m pytest -vv --timeout=150 tests/integration/test_ios_simulator_overlay_runtime.py
+        run: python -m pytest -xvv --timeout=150 tests/integration/test_ios_simulator_overlay_runtime.py
       - name: Collect simulator diagnostics
         if: failure()
         run: |

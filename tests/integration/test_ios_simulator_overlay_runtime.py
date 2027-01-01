@@ -154,7 +154,7 @@ def running_app(directory: Path, config: dict):
     (directory / 'config.json').write_text(json.dumps(config), encoding='utf-8')
     simctl('launch', 'booted', APP_ID, '--simulator-overlay-test')
     try:
-        await_status(directory / 'status.json', lambda x: x.get('overlay_connected'), timeout=45)
+        await_status(directory / 'status.json', lambda x: x.get('application_ready'), timeout=45)
         yield
     finally:
         if directory.exists():

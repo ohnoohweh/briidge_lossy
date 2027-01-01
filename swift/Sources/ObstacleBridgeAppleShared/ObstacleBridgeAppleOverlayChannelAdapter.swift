@@ -59,11 +59,16 @@ extension ObstacleBridgeOverlayChannelCore {
 import Foundation
 
 extension ObstacleBridgeOverlayChannelCore {
-    static func simulatorTestSecureAdapter(psk: String) -> ObstacleBridgeOverlayLayerTransportAdapter {
-        ObstacleBridgeOverlayLayerTransportAdapter(
-            secureLinkAdapter: ObstacleBridgeSecureLinkPskTransportAdapter(
-                runtime: ObstacleBridgeSecureLinkPskRuntime(clientMode: true, psk: psk)
+    static func simulatorTestOverlayAdapter(psk: String?) -> ObstacleBridgeOverlayLayerTransportAdapter {
+        let secure = psk.map {
+            ObstacleBridgeSecureLinkPskTransportAdapter(
+                runtime: ObstacleBridgeSecureLinkPskRuntime(clientMode: true, psk: $0)
             )
+        }
+        return ObstacleBridgeOverlayLayerTransportAdapter(
+            secureLinkAdapter: secure,
+            peerAddressRuntime: ObstacleBridgePeerAddressProtocolRuntime(clientMode: true),
+            deliveryFenceEnabled: true
         )
     }
 }

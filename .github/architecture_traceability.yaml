@@ -333,6 +333,7 @@ ARC-CMP-003:
   # concrete component logging levels plus nullable file, WebSocket-peer, and
   # native proxy-worker executable paths.
   unit_tests:
+    - ios/tests/test_m3_native_sources.py::test_simulator_overlay_test_runtime_is_excluded_from_release_build
     - tests/unit/test_peer_resolution.py::test_udp_peer_idle_timeout_defaults_to_30_seconds_and_accepts_override
     - tests/unit/test_peer_resolution.py::test_mux_tcp_read_and_send_timeouts_default_to_disabled
     - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeRuntimeConfigPolicyTests.swift::disablesMuxTCPReadAndSendTimeoutsByDefault
