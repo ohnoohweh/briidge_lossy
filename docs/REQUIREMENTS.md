@@ -114,7 +114,8 @@ shall allow the bounded candidate-rotation cycles to try each candidate before
 requesting a process restart.
 
 TCP service and proxy tunnels shall preserve ordered bytes across overlay record
-boundaries for streams larger than an individual transport record.
+boundaries for streams larger than an individual transport record, including
+when Python and Swift peers interoperate with a native proxy worker.
 
 Implementation note: a native TCP service read may be 65,535 bytes, while its
 ChannelMux envelope occupies eight further wire bytes. The shared Swift TCP
