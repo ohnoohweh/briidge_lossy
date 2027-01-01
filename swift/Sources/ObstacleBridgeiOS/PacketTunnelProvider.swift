@@ -4391,6 +4391,11 @@ private final class SwiftSimpleUDPPeerBridge: @unchecked Sendable {
     func forceTransportDisconnectForProbe() {
         withState { udpOverlayTransportOwner?.forceTransportDisconnectForProbe() }
     }
+
+    // OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_simulator_swift_proxy_provider_via_remote_service
+    func stopForProbe() {
+        withState { stop() }
+    }
     #endif
 
     private func deliverPacketToSystem(_ packet: Data) {
@@ -5181,7 +5186,7 @@ final class PacketTunnelProviderSwiftUDPBridgeProbe {
     }
 
     func stop() {
-        bridge.stop()
+        bridge.stopForProbe()
     }
 
     func overlayEstablished() -> Bool {

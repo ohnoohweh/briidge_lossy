@@ -78,6 +78,7 @@ def run(directory: Path, backend: Any, *, timeout: float = 180, poll_interval: f
                 command_id = command.get('id')
                 action = command.get('action')
                 if action == 'stop':
+                    _write_json(status_path, {'ok': True, 'stopping': True})
                     backend.stop()
                     started = False
                     _write_json(response_path, {'id': command_id, 'ok': True})

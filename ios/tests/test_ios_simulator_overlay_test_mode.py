@@ -219,3 +219,27 @@ def test_simulator_mode_starts_controller_without_blocking_app_startup(monkeypat
         assert started.wait(1)
     finally:
         release.set()
+
+
+def test_controller_reports_stopping_while_native_shutdown_is_pending(tmp_path: Path):
+    (tmp_path / 'config.json').write_text('{}')
+    release = threading.Event()
+    entered = threading.Event()
+    class BlockingBackend(Backend):
+        def stop(self):
+            entered.set()
+            release.wait(3)
+            super().stop()
+    backend = BlockingBackend()
+    results = []
+    thread = threading.Thread(target=lambda: results.append(simulator_overlay_test.run(tmp_path, backend, timeout=5, poll_interval=0.01)))
+    thread.start()
+    try:
+        wait_json(tmp_path / 'status.json', lambda x: x.get('overlay_connected'))
+        simulator_overlay_test._write_json(tmp_path / 'command.json', {'id': 'stop', 'action': 'stop'})
+        assert entered.wait(1)
+        assert wait_json(tmp_path / 'status.json', lambda x: x.get('stopping'))['ok']
+    finally:
+        release.set()
+        thread.join(timeout=3)
+    assert results == [0]

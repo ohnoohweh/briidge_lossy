@@ -2315,3 +2315,4 @@ def test_simulator_overlay_test_runtime_is_excluded_from_release_build():
     assert 'udpOverlayTransportOwner?.forceTransportDisconnectForProbe()' in provider
     assert 'overlayLayerTransportAdapter?.secureLinkStatusSnapshot() != nil' in provider
     assert 'OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_simulator_swift_tun_packet_overlay' in provider
+    assert 'withState { stop() }' in provider

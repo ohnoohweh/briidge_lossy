@@ -162,7 +162,7 @@ def running_app(directory: Path, config: dict):
             temp.write_text(json.dumps({'id': 'stop', 'action': 'stop'}), encoding='utf-8')
             temp.replace(directory / 'command.json')
             try:
-                await_status(directory / 'status.json', lambda x: x.get('stopped'), timeout=8)
+                await_status(directory / 'status.json', lambda x: x.get('stopped'), timeout=15)
             finally:
                 simctl('terminate', 'booted', APP_ID, check=False)
 

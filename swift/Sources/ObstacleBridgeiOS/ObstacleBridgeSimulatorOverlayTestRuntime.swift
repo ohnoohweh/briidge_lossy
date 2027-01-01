@@ -88,11 +88,14 @@ final class ObstacleBridgeSimulatorOverlayTestRuntime: NSObject {
     }
 
     @objc func stop() {
+        NSLog("Simulator overlay test: stopping bridge")
         bridge?.stop()
         bridge = nil
+        NSLog("Simulator overlay test: stopping proxy")
         proxy?.stop()
         proxy = nil
         packets.clear()
+        NSLog("Simulator overlay test: stopped")
     }
 }
 #endif
