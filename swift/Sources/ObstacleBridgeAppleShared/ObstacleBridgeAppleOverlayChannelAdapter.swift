@@ -55,3 +55,44 @@ extension ObstacleBridgeOverlayChannelCore {
         return false
     }
 }
+#if OB_IPSERVER_SWIFT_PROBE
+import Foundation
+
+/// Bounded packet-preserving queue used only by the simulator test build.
+final class ObstacleBridgeSimulatorPacketQueue: @unchecked Sendable {
+    private let lock = NSLock()
+    private let packets: ObstacleBridgeBoundedDataFIFO
+    private var dropped = 0
+
+    init(capacity: Int = 1024) {
+        self.packets = ObstacleBridgeBoundedDataFIFO(
+            limits: .init(maximumItems: capacity, maximumBytes: 8 * 1024 * 1024)
+        )
+    }
+
+    func append(_ packet: Data) {
+        lock.lock()
+        defer { lock.unlock() }
+        if !packets.append(packet) { dropped += 1 }
+    }
+
+    func take() -> Data? {
+        lock.lock()
+        defer { lock.unlock() }
+        return packets.popFirst()
+    }
+
+    func dropCount() -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return dropped
+    }
+
+    func clear() {
+        lock.lock()
+        defer { lock.unlock() }
+        packets.removeAll()
+        dropped = 0
+    }
+}
+#endif

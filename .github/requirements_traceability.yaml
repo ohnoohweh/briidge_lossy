@@ -1424,6 +1424,8 @@ REQ-MUX-001:
   # Shared-listener TUN OPEN replay is qualified per authenticated peer so the
   # reset counter scope matches that peer's subsequent DATA records.
   integration_tests:
+    - tests/integration/test_ios_simulator_overlay_runtime.py::test_simulator_swift_tcp_and_proxy_overlay
+    - tests/integration/test_ios_simulator_overlay_runtime.py::test_simulator_swift_remote_udp_overlay
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_concurrent_tcp_channels
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_linux_native_python_myudp_window_pressure
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_tcp_overlay_shares_throttled_downstream_bandwidth

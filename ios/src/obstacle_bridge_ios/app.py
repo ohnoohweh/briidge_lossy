@@ -513,6 +513,10 @@ class ObstacleBridgeIOSApp:
 
 
 def _run_probe_mode(argv: list[str]) -> int | None:
+    if "--simulator-overlay-test" in argv:
+        from .simulator_overlay_test import run_native
+
+        return run_native()
     probe_flags = {
         "--host-websocket-probe",
         "--ws-udp-echo-probe",

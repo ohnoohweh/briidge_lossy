@@ -2296,3 +2296,11 @@ def test_host_runner_service_catalog_stays_on_service_queue() -> None:
     assert "OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_host_runner_service_catalog_stays_on_service_queue" in source
     assert "private func applyRemoteServiceCatalog" in source
     assert "withServiceStateQueue {" in source
+
+
+def test_simulator_overlay_test_runtime_is_excluded_from_release_build():
+    root = Path(__file__).resolve().parents[2]
+    source = (root / 'swift/Sources/ObstacleBridgeiOS/ObstacleBridgeSimulatorOverlayTestRuntime.swift').read_text()
+    assert '#if OB_IPSERVER_SWIFT_PROBE && targetEnvironment(simulator)' in source
+    assert 'PacketTunnelProviderSwiftUDPBridgeProbe' in source
+    assert 'ObstacleBridgeSimulatorPacketQueue' in source

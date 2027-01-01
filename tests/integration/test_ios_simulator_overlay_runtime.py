@@ -1,0 +1,244 @@
+"""Real Swift iOS overlay runtime in the simulator, with a Python host peer."""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import os
+import shutil
+import socket
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+import pytest
+from obstacle_bridge.core import ObstacleBridgeClient
+from obstacle_bridge.bridge_proxy_server import ObstacleBridgeProxyServer, ObstacleBridgeProxyServerConfig
+
+APP_ID = 'com.obstaclebridge.obstacle-bridge-ios'
+pytestmark = [pytest.mark.integration, pytest.mark.ios, pytest.mark.ios_simulator, pytest.mark.slow]
+
+
+def unused_port(kind: int) -> int:
+    with socket.socket(socket.AF_INET, kind) as sock:
+        sock.bind(('127.0.0.1', 0))
+        return sock.getsockname()[1]
+
+
+class HostPeer:
+    def __init__(self, transport: str) -> None:
+        self.transport = transport
+        self.overlay_port = unused_port(socket.SOCK_DGRAM if transport == 'myudp' else socket.SOCK_STREAM)
+        self.echo_port = unused_port(socket.SOCK_STREAM)
+        self.proxy_port = unused_port(socket.SOCK_STREAM)
+        self.received = bytearray()
+        self.ready = threading.Event()
+        self.error = None
+        self.loop = None
+        self.stop_event = None
+        self.thread = threading.Thread(target=self._main, daemon=True)
+
+    def __enter__(self):
+        self.thread.start()
+        if not self.ready.wait(20):
+            raise TimeoutError('host peer startup timed out')
+        if self.error:
+            raise RuntimeError('host peer startup failed') from self.error
+        return self
+
+    def __exit__(self, *_):
+        if self.loop and self.stop_event:
+            self.loop.call_soon_threadsafe(self.stop_event.set)
+        self.thread.join(20)
+        if self.thread.is_alive():
+            raise TimeoutError('host peer did not stop')
+        if self.error:
+            raise RuntimeError('host peer failed') from self.error
+
+    def _main(self):
+        try:
+            asyncio.run(self._run())
+        except BaseException as exc:
+            self.error = exc
+            self.ready.set()
+
+    async def _run(self):
+        self.loop = asyncio.get_running_loop()
+        self.stop_event = asyncio.Event()
+        tasks: set[asyncio.Task] = set()
+
+        async def echo(reader, writer):
+            try:
+                while data := await reader.read(16384):
+                    self.received.extend(data)
+                    writer.write(data)
+                    await writer.drain()
+            finally:
+                writer.close()
+                await writer.wait_closed()
+
+        def accept(reader, writer):
+            task = asyncio.create_task(echo(reader, writer))
+            tasks.add(task)
+            task.add_done_callback(tasks.discard)
+
+        server = await asyncio.start_server(accept, '127.0.0.1', self.echo_port)
+        proxy = ObstacleBridgeProxyServer(ObstacleBridgeProxyServerConfig(
+            bind_host='127.0.0.1', port=self.proxy_port, allow_http=True, allow_socks5=True,
+            egress={'mode': 'direct'}))
+        await proxy.start()
+        config = {'overlay_transport': self.transport, 'secure_link_mode': 'off', 'admin_web': False, 'status': False}
+        if self.transport == 'ws':
+            config.update(ws_bind='127.0.0.1', ws_own_port=self.overlay_port)
+        else:
+            config.update(udp_bind='127.0.0.1', udp_own_port=self.overlay_port)
+        bridge = ObstacleBridgeClient(config)
+        try:
+            await bridge.start()
+            self.ready.set()
+            await self.stop_event.wait()
+        finally:
+            await bridge.stop()
+            await proxy.stop()
+            server.close()
+            await server.wait_closed()
+            for task in tasks:
+                task.cancel()
+            if tasks:
+                await asyncio.gather(*tasks, return_exceptions=True)
+
+
+def simctl(*args: str, check: bool = True) -> subprocess.CompletedProcess:
+    return subprocess.run(['xcrun', 'simctl', *args], text=True, capture_output=True, check=check, timeout=60)
+
+
+def await_status(path: Path, condition, timeout: float = 30):
+    deadline = time.monotonic() + timeout
+    last = None
+    while time.monotonic() < deadline:
+        if path.exists():
+            last = json.loads(path.read_text(encoding='utf-8'))
+            if last.get('ok') is False:
+                raise AssertionError(f'simulator runtime failed: {last}')
+            if condition(last):
+                return last
+        time.sleep(0.1)
+    raise AssertionError(f'simulator status timeout; last={last}')
+
+
+@pytest.fixture(scope='module')
+def simulator_app():
+    if not shutil.which('xcrun'):
+        pytest.skip('iOS Simulator requires macOS and Xcode')
+    app = os.environ.get('OB_IOS_SIMULATOR_TEST_APP')
+    if not app or not Path(app).is_dir():
+        pytest.fail('OB_IOS_SIMULATOR_TEST_APP must name the simulator test app bundle')
+    simctl('install', 'booted', app)
+    container = Path(simctl('get_app_container', 'booted', APP_ID, 'data').stdout.strip())
+    yield container / 'Documents' / '.obstaclebridge-simulator-overlay-test'
+    simctl('terminate', 'booted', APP_ID, check=False)
+
+
+@contextlib.contextmanager
+def running_app(directory: Path, config: dict):
+    simctl('terminate', 'booted', APP_ID, check=False)
+    shutil.rmtree(directory, ignore_errors=True)
+    directory.mkdir(parents=True)
+    (directory / 'config.json').write_text(json.dumps(config), encoding='utf-8')
+    simctl('launch', 'booted', APP_ID, '--simulator-overlay-test')
+    try:
+        await_status(directory / 'status.json', lambda x: x.get('overlay_connected'), timeout=45)
+        yield
+    finally:
+        if directory.exists():
+            temp = directory / 'command.tmp'
+            temp.write_text(json.dumps({'id': 'stop', 'action': 'stop'}), encoding='utf-8')
+            temp.replace(directory / 'command.json')
+            try:
+                await_status(directory / 'status.json', lambda x: x.get('stopped'), timeout=8)
+            except AssertionError:
+                simctl('terminate', 'booted', APP_ID, check=False)
+
+
+def service(name: str, protocol: str, listen_port: int, target_port: int) -> dict:
+    return {'name': name,
+            'listen': {'protocol': protocol, 'bind': '127.0.0.1', 'port': listen_port},
+            'target': {'protocol': protocol, 'host': '127.0.0.1', 'port': target_port}}
+
+
+def receive_exact(sock: socket.socket, size: int) -> bytes:
+    result = bytearray()
+    while len(result) < size:
+        part = sock.recv(size - len(result))
+        if not part:
+            raise AssertionError(f'short stream: {len(result)} of {size}')
+        result.extend(part)
+    return bytes(result)
+
+
+@pytest.mark.parametrize('transport', ['myudp', 'ws'])
+@pytest.mark.parametrize('kind', ['tcp', 'http-connect', 'socks5'])
+def test_simulator_swift_tcp_and_proxy_overlay(simulator_app: Path, transport: str, kind: str):
+    with HostPeer(transport) as host:
+        local_port = unused_port(socket.SOCK_STREAM)
+        target_port = host.echo_port if kind == 'tcp' else host.proxy_port
+        config = {'transport': transport, 'peer_host': '127.0.0.1', 'peer_port': host.overlay_port,
+                  'runtime_config': {'ws_tls': False, 'ws_path': '/',
+                                     'own_servers': [service('sim-tcp', 'tcp', local_port, target_port)]}}
+        with running_app(simulator_app, config):
+            deadline = time.monotonic() + 15
+            while True:
+                try:
+                    stream = socket.create_connection(('127.0.0.1', local_port), timeout=5)
+                    break
+                except OSError:
+                    if time.monotonic() >= deadline:
+                        raise
+                    time.sleep(0.1)
+            with stream:
+                stream.settimeout(30)
+                if kind == 'http-connect':
+                    stream.sendall(f'CONNECT 127.0.0.1:{host.echo_port} HTTP/1.1\r\nHost: 127.0.0.1:{host.echo_port}\r\n\r\n'.encode())
+                    response = b''
+                    while not response.endswith(b'\r\n\r\n'):
+                        response += receive_exact(stream, 1)
+                        assert len(response) < 8192
+                    assert response.startswith(b'HTTP/1.1 200')
+                elif kind == 'socks5':
+                    stream.sendall(b'\x05\x01\x00')
+                    assert receive_exact(stream, 2) == b'\x05\x00'
+                    stream.sendall(b'\x05\x01\x00\x01\x7f\x00\x00\x01' + host.echo_port.to_bytes(2, 'big'))
+                    assert receive_exact(stream, 10)[:2] == b'\x05\x00'
+                payload = bytes(range(256)) * 32 + b'end'
+                stream.sendall(payload)
+                assert receive_exact(stream, len(payload)) == payload
+            assert bytes(host.received) == payload
+
+
+@pytest.mark.parametrize('transport', ['myudp', 'ws'])
+def test_simulator_swift_remote_udp_overlay(simulator_app: Path, transport: str):
+    with HostPeer(transport) as host:
+        listener_port = unused_port(socket.SOCK_DGRAM)
+        echo_port = unused_port(socket.SOCK_DGRAM)
+        while echo_port == listener_port:
+            echo_port = unused_port(socket.SOCK_DGRAM)
+        config = {'transport': transport, 'peer_host': '127.0.0.1', 'peer_port': host.overlay_port,
+                  'udp_echo_port': echo_port,
+                  'runtime_config': {'ws_tls': False, 'ws_path': '/',
+                                     'remote_servers': [service('sim-udp', 'udp', listener_port, echo_port)]}}
+        with running_app(simulator_app, config):
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                sock.settimeout(1)
+                payload = b'simulator-udp-overlay-' + bytes(range(128))
+                deadline = time.monotonic() + 20
+                while True:
+                    sock.sendto(payload, ('127.0.0.1', listener_port))
+                    try:
+                        response, _ = sock.recvfrom(65535)
+                        break
+                    except socket.timeout:
+                        if time.monotonic() >= deadline:
+                            raise
+                assert response == payload
+            await_status(simulator_app / 'status.json', lambda x: x.get('udp_echo_received', 0) > 0)

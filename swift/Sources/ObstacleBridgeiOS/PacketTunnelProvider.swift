@@ -3,7 +3,7 @@ import Network
 @preconcurrency import NetworkExtension
 import Darwin
 
-#if OB_IPSERVER_SWIFT_SMOKE || OB_IPSERVER_SWIFT_PROBE
+#if OB_IPSERVER_SWIFT_SMOKE
 private enum ObstacleBridgeGeneratedBuildStamp {
     static let providerBuildTimestampUTC = "unknown"
     static let providerBuildCommit = "unknown"
@@ -3487,6 +3487,10 @@ private final class SwiftSimpleUDPPeerBridge: @unchecked Sendable {
     private let tunnelAddress6: String
     private let tcpServiceSpecs: [ObstacleBridgeChannelMuxCodec.ServiceSpec]
     private let udpServiceSpecs: [ObstacleBridgeChannelMuxCodec.ServiceSpec]
+    #if OB_IPSERVER_SWIFT_PROBE
+    // OBSTACLEBRIDGE-MEMORY-ALLOW: reason=callback owns no packet data; bounds=simulator sink uses bounded FIFO; test=test_simulator_packet_queue_preserves_boundaries_and_reports_overflow
+    private var probePacketSink: ((Data) -> Void)?
+    #endif
     private let startupMuxFrames: ObstacleBridgeBoundedDataFIFO
     private let muxInstanceID: UInt64
     private let muxConnectionSeq: UInt32
@@ -4377,7 +4381,19 @@ private final class SwiftSimpleUDPPeerBridge: @unchecked Sendable {
         return queue.sync(execute: body)
     }
 
+    #if OB_IPSERVER_SWIFT_PROBE
+    func setProbePacketSink(_ sink: @escaping (Data) -> Void) {
+        withState { probePacketSink = sink }
+    }
+    #endif
+
     private func deliverPacketToSystem(_ packet: Data) {
+        #if OB_IPSERVER_SWIFT_PROBE
+        if let probePacketSink {
+            probePacketSink(packet)
+            return
+        }
+        #endif
         let matchedProbeReply = observeTunProbeReply(packet)
         if matchedProbeReply {
             recordTunProbeBoundary("probe_reply_consumed_before_local_write")
@@ -5061,6 +5077,7 @@ extension PacketTunnelProvider {
         tunIfname: String,
         tunnelAddress: String,
         tcpServiceSpecs: [ObstacleBridgeChannelMuxCodec.ServiceSpec],
+        udpServiceSpecs: [ObstacleBridgeChannelMuxCodec.ServiceSpec] = [],
         overlayTransport: String = "myudp",
         runtimeConfigOverrides: [String: Any] = [:],
         overlayLayerTransportAdapter: ObstacleBridgeOverlayLayerTransportAdapter? = nil
@@ -5096,6 +5113,7 @@ extension PacketTunnelProvider {
             tunnelAddress: tunnelAddress,
             tunnelAddress6: settings.tunnelAddress6,
             tcpServiceSpecs: tcpServiceSpecs,
+            udpServiceSpecs: udpServiceSpecs,
             overlayLayerTransportAdapter: overlayLayerTransportAdapter
         )
         return bridge
@@ -5128,6 +5146,7 @@ final class PacketTunnelProviderSwiftUDPBridgeProbe {
         tunIfname: String,
         tunnelAddress: String,
         tcpServiceSpecs: [ObstacleBridgeChannelMuxCodec.ServiceSpec],
+        udpServiceSpecs: [ObstacleBridgeChannelMuxCodec.ServiceSpec] = [],
         overlayTransport: String = "myudp",
         runtimeConfigOverrides: [String: Any] = [:],
         overlayLayerTransportAdapter: ObstacleBridgeOverlayLayerTransportAdapter? = nil
@@ -5143,6 +5162,7 @@ final class PacketTunnelProviderSwiftUDPBridgeProbe {
             tunIfname: tunIfname,
             tunnelAddress: tunnelAddress,
             tcpServiceSpecs: tcpServiceSpecs,
+            udpServiceSpecs: udpServiceSpecs,
             overlayTransport: overlayTransport,
             runtimeConfigOverrides: runtimeConfigOverrides,
             overlayLayerTransportAdapter: overlayLayerTransportAdapter
@@ -5164,6 +5184,10 @@ final class PacketTunnelProviderSwiftUDPBridgeProbe {
 
     func sendTunPacket(_ packet: Data) {
         bridge.sendTunPacketForProbe(packet)
+    }
+
+    func setPacketSink(_ sink: @escaping (Data) -> Void) {
+        bridge.setProbePacketSink(sink)
     }
 
     func bridgeSnapshot() -> [String: Any] {
