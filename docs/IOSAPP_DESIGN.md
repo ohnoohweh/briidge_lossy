@@ -1381,18 +1381,16 @@ cannot start that extension cannot exercise its runtime simply by launching the
 containing app. To give GitHub Actions macOS runners meaningful iOS runtime
 coverage, the test-only build includes the extension's Swift overlay bridge in
 the containing app. The simulator controller starts that bridge without
-starting a VPN profile. This path is not yet validated on a simulator.
-Production VPN operation remains
-extension-owned; the app-hosted runtime stops with the test app and makes no
+starting a VPN profile. GitHub Actions exercises this mode on a hosted macOS
+runner with an iOS Simulator. Production VPN operation remains extension-owned; the app-hosted runtime stops with the test app and makes no
 background or VPN availability guarantee.
 
 The harness launches the main app in the simulator with a temporary test
-configuration, wait for an explicit readiness signal, and connect it to a real
+configuration, waits for an explicit readiness signal, and connects it to a real
 ObstacleBridge peer and echo targets on the macOS host. The initial scenarios
 cover TCP, HTTP CONNECT and SOCKS5 through TCP, the iOS Swift proxy through a
 remote TCP service, and remote UDP over MyUDP and WebSocket. The UDP echo target
-runs in the simulator app. A separate TCP case uses PSK SecureLink. The iOS extension does
-not currently start local UDP own-server listeners, so this harness does not
+runs in the simulator app. A separate TCP case uses PSK SecureLink. The iOS extension does not currently start local UDP own-server listeners, so this harness does not
 claim that direction. The test controller and native entry points are limited
 to simulator test builds. Additional coverage for both directions, larger
 payloads, and other supported transports remains to be validated. The
@@ -1400,7 +1398,7 @@ standalone E2E app target referenced by older tests has been removed.
 
 The test bridge exposes packet injection and a bounded packet sink at the Swift
 runtime boundary. The IPv4 and IPv6 TUN tests use a real Python overlay peer with its
-host TUN boundary replaced by a packet echo, and checks packet delivery in both
+host TUN boundary replaced by a packet echo, and check packet delivery in both
 directions. Further packet-size cases remain to be qualified. The
 adapter preserves packet boundaries and exercises the same packet framing and
 routing logic as the production adapter. The adapter and its controls are
@@ -1411,8 +1409,7 @@ with the host peer. It does not verify a real iOS TUN interface,
 `NEPacketTunnelFlow`, VPN profile installation, OS route or DNS application,
 extension entitlements, memory limits, suspension, or extension lifecycle.
 Those remain physical-device acceptance tests using the signed app and packet
-tunnel. Feasibility of running the app-hosted runtime and reaching host
-listeners from the simulator must be confirmed when implementing the harness.
+tunnel.
 
 Real-device tests:
 

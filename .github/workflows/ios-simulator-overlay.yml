@@ -2,8 +2,6 @@ name: iOS simulator overlay tests
 
 on:
   pull_request:
-  push:
-    branches: ['codex/ios-simulator-overlay-ci-*']
   workflow_dispatch:
 
 permissions:
