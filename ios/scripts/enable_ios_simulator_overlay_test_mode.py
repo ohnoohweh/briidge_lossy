@@ -12,11 +12,11 @@ from pathlib import Path
 
 
 SOURCES = (
-    ("71C700000000000000000001", "71C200000000000000000032", "PacketTunnelProvider.swift", None),
-    ("71C700000000000000000002", "71C200000000000000000038", "ObstacleBridgePacketFlowBridge.swift", None),
-    ("71C700000000000000000003", "71C700000000000000000103", "ObstacleBridgeSimulatorOverlayTestRuntime.swift", "ObstacleBridgeiOS"),
-    ("71C700000000000000000004", "71C700000000000000000104", "ObstacleBridgeManagedLogFile.swift", "ObstacleBridgeCore"),
-    ("71C700000000000000000005", "71C700000000000000000105", "ObstacleBridgePacketTunnelConfiguration.swift", "ObstacleBridgeAppleShared"),
+    ("71CA00000000000000000001", "71C200000000000000000032", "PacketTunnelProvider.swift", None),
+    ("71CA00000000000000000002", "71C200000000000000000038", "ObstacleBridgePacketFlowBridge.swift", None),
+    ("71CA00000000000000000003", "71CA00000000000000000103", "ObstacleBridgeSimulatorOverlayTestRuntime.swift", "ObstacleBridgeiOS"),
+    ("71CA00000000000000000004", "71CA00000000000000000104", "ObstacleBridgeManagedLogFile.swift", "ObstacleBridgeCore"),
+    ("71CA00000000000000000005", "71CA00000000000000000105", "ObstacleBridgePacketTunnelConfiguration.swift", "ObstacleBridgeAppleShared"),
 )
 
 

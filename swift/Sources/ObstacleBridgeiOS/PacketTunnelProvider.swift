@@ -3488,6 +3488,7 @@ private final class SwiftSimpleUDPPeerBridge: @unchecked Sendable {
     private let tcpServiceSpecs: [ObstacleBridgeChannelMuxCodec.ServiceSpec]
     private let udpServiceSpecs: [ObstacleBridgeChannelMuxCodec.ServiceSpec]
     #if OB_IPSERVER_SWIFT_PROBE
+    // OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_simulator_packet_queue_preserves_boundaries_and_reports_overflow
     // OBSTACLEBRIDGE-MEMORY-ALLOW: reason=callback owns no packet data; bounds=simulator sink uses bounded FIFO; test=test_simulator_packet_queue_preserves_boundaries_and_reports_overflow
     private var probePacketSink: ((Data) -> Void)?
     #endif

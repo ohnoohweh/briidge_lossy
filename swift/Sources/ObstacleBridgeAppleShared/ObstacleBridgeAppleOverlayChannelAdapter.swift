@@ -59,7 +59,7 @@ extension ObstacleBridgeOverlayChannelCore {
 import Foundation
 
 /// Bounded packet-preserving queue used only by the simulator test build.
-final class ObstacleBridgeSimulatorPacketQueue: @unchecked Sendable {
+final class ObstacleBridgeSimulatorPacketQueue {
     private let lock = NSLock()
     private let packets: ObstacleBridgeBoundedDataFIFO
     private var dropped = 0

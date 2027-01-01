@@ -87,6 +87,9 @@ def test_simulator_project_patch_is_idempotent_and_app_only():
     original = patch_pbxproj_text(BASELINE_PROJECT)
     patched = project.patch(original)
     assert project.patch(patched) == patched
+    import re
+    identifiers = re.findall(r'^\s*([0-9A-F]{24}) /\*.*?\*/ = \{', patched, re.MULTILINE)
+    assert len(identifiers) == len(set(identifiers))
     app_phase = patched.split('60796EDE19190F4100A9926B /* Sources */ = {', 1)[1].split('};', 1)[0]
     for build_id, _, name, _ in project.SOURCES:
         assert f'{build_id} /* {name} in Sources */' in app_phase
