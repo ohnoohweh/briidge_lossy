@@ -55,7 +55,7 @@ class RunnerTunHelperTests(unittest.IsolatedAsyncioTestCase):
     def _helper_args(self):
         helper_dir = tempfile.mkdtemp(prefix="obstaclebridge-test-tun-helper-")
         self.addCleanup(lambda: shutil.rmtree(helper_dir, ignore_errors=True))
-        return build_runtime_args_from_config(
+        args = build_runtime_args_from_config(
             {
                 "admin_web": {"admin_web": False},
                 "tun_execution": {
@@ -66,6 +66,11 @@ class RunnerTunHelperTests(unittest.IsolatedAsyncioTestCase):
                 },
             }
         )
+        args.own_servers = [{
+            "listen": {"protocol": "tun", "ifname": "obtun0"},
+            "target": {"protocol": "tun", "ifname": "obtun1"},
+        }]
+        return args
 
     def _inline_args(self):
         return build_runtime_args_from_config(
@@ -76,6 +81,57 @@ class RunnerTunHelperTests(unittest.IsolatedAsyncioTestCase):
                 },
             }
         )
+
+    async def test_no_local_tun_does_not_wait_for_configured_helper_at_startup(self):
+        args = self._helper_args()
+        args.own_servers = [{
+            "listen": {"protocol": "tcp", "bind": "127.0.0.1", "port": 3128},
+            "target": {"protocol": "tcp", "host": "127.0.0.1", "port": 3128},
+        }]
+        runner = Runner(args)
+        fake_session = _FakeSession()
+        fake_mux = _FakeMux()
+
+        with mock.patch.object(bridge_runner.Runner, "build_sessions_from_overlay", return_value=[("fake", fake_session)]), \
+             mock.patch.object(bridge_runner.ChannelMux, "from_args", return_value=fake_mux), \
+             mock.patch.object(runner, "_wait_for_tun_helper_socket_ready", new=mock.AsyncMock(side_effect=AssertionError("unexpected TUN wait"))):
+            await runner.start()
+            try:
+                self.assertIsNone(runner._tun_helper_client)
+            finally:
+                await runner.stop(reason="unit-test")
+
+    async def test_deferred_helper_starts_once_when_tun_is_requested(self):
+        args = self._helper_args()
+        args.own_servers = []
+        runner = Runner(args)
+        fake_session = _FakeSession()
+        fake_mux = _FakeMux()
+
+        with mock.patch.object(bridge_runner.Runner, "build_sessions_from_overlay", return_value=[("fake", fake_session)]), \
+             mock.patch.object(bridge_runner.ChannelMux, "from_args", return_value=fake_mux):
+            await runner.start()
+            try:
+                self.assertIsNone(runner._tun_helper_client)
+                with mock.patch.object(runner, "_launch_tun_helper_process", wraps=runner._launch_tun_helper_process) as launch:
+                    await asyncio.gather(fake_mux._ensure_tun_helper(), fake_mux._ensure_tun_helper())
+                launch.assert_awaited_once()
+                self.assertIs(fake_mux._tun_helper_client, runner._tun_helper_client)
+                self.assertIsNotNone(runner._tun_helper_client)
+            finally:
+                await runner.stop(reason="unit-test")
+
+    async def test_local_tun_starts_helper_even_when_included_routes_are_suspended(self):
+        args = self._helper_args()
+        args.enabled_on_startup = False
+        runner = Runner(args)
+        with mock.patch.object(bridge_runner.Runner, "build_sessions_from_overlay", return_value=[("fake", _FakeSession())]), \
+             mock.patch.object(bridge_runner.ChannelMux, "from_args", return_value=_FakeMux()):
+            await runner.start()
+            try:
+                self.assertIsNotNone(runner._tun_helper_client)
+            finally:
+                await runner.stop(reason="unit-test")
 
     async def test_runner_starts_tun_helper_and_exposes_status_snapshot(self):
         args = self._helper_args()

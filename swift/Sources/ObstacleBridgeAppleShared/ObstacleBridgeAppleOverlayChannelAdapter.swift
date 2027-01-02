@@ -55,3 +55,61 @@ extension ObstacleBridgeOverlayChannelCore {
         return false
     }
 }
+#if OB_IPSERVER_SWIFT_PROBE
+import Foundation
+
+extension ObstacleBridgeOverlayChannelCore {
+    // The test app constructs the adapter before starting its serial owner and
+    // shuts that owner down on its queue after the last test connection.
+    static func simulatorTestOverlayAdapter(psk: String?) -> ObstacleBridgeOverlayLayerTransportAdapter {
+        let secure = psk.map {
+            ObstacleBridgeSecureLinkPskTransportAdapter(
+                runtime: ObstacleBridgeSecureLinkPskRuntime(clientMode: true, psk: $0)
+            )
+        }
+        return ObstacleBridgeOverlayLayerTransportAdapter(
+            secureLinkAdapter: secure,
+            peerAddressRuntime: ObstacleBridgePeerAddressProtocolRuntime(clientMode: true),
+            deliveryFenceEnabled: true
+        )
+    }
+}
+
+/// Bounded packet-preserving queue used only by the simulator test build.
+final class ObstacleBridgeSimulatorPacketQueue {
+    private let lock = NSLock()
+    private let packets: ObstacleBridgeBoundedDataFIFO
+    private var dropped = 0
+
+    init(capacity: Int = 1024) {
+        self.packets = ObstacleBridgeBoundedDataFIFO(
+            limits: .init(maximumItems: capacity, maximumBytes: 8 * 1024 * 1024)
+        )
+    }
+
+    func append(_ packet: Data) {
+        lock.lock()
+        defer { lock.unlock() }
+        if !packets.append(packet) { dropped += 1 }
+    }
+
+    func take() -> Data? {
+        lock.lock()
+        defer { lock.unlock() }
+        return packets.popFirst()
+    }
+
+    func dropCount() -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return dropped
+    }
+
+    func clear() {
+        lock.lock()
+        defer { lock.unlock() }
+        packets.removeAll()
+        dropped = 0
+    }
+}
+#endif

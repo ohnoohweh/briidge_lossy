@@ -1,0 +1,63 @@
+name: iOS simulator overlay tests
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-simulator-overlay-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator-overlay:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Install test and packaging dependencies
+        run: python -m pip install -e '.[test]' briefcase
+      - name: Create test-only simulator project
+        run: |
+          set -euo pipefail
+          ios/scripts/create_ios_xcode_project.sh --no-input
+          python ios/scripts/enable_ios_simulator_overlay_test_mode.py ios/build/obstacle_bridge_ios/ios/xcode/ObstacleBridge.xcodeproj/project.pbxproj
+      - name: Build simulator test app
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project ios/build/obstacle_bridge_ios/ios/xcode/ObstacleBridge.xcodeproj \
+            -scheme ObstacleBridge \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath ios/build/simulator-overlay-tests \
+            ARCHS=arm64 \
+            CODE_SIGNING_ALLOWED=NO \
+            'OTHER_SWIFT_FLAGS=$(inherited) -DOB_IPSERVER_SWIFT_PROBE' \
+            build
+      - name: Boot simulator
+        run: |
+          set -euo pipefail
+          DEVICE_ID=$(xcrun simctl list devices available --json | python -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for runtime, devices in d["devices"].items() if "iOS" in runtime for x in devices if "iPhone" in x["name"] and x["isAvailable"]))')
+          xcrun simctl boot "$DEVICE_ID"
+          xcrun simctl bootstatus "$DEVICE_ID" -b
+      - name: Run simulator overlay end-to-end tests
+        env:
+          OBSTACLEBRIDGE_RUN_IOS_SIMULATOR: '1'
+          OB_IOS_SIMULATOR_TEST_APP: ${{ github.workspace }}/ios/build/simulator-overlay-tests/Build/Products/Debug-iphonesimulator/ObstacleBridge.app
+        run: python -m pytest -xvv --timeout=150 tests/integration/test_ios_simulator_overlay_runtime.py
+      - name: Collect simulator diagnostics
+        if: failure()
+        run: |
+          xcrun simctl spawn booted log show --last 15m --style compact --predicate 'process == "ObstacleBridge"' > simulator-overlay.log 2>&1 || true
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ios-simulator-overlay-log
+          path: simulator-overlay.log
+          if-no-files-found: ignore

@@ -152,7 +152,11 @@ enum ObstacleBridgeRuntimeConfigPolicy {
 
     static func overlaySessionMaxAppPayload(from payload: [String: Any]) -> Int {
         let transport = (stringValue(from: payload["overlay_transport"]) ?? "myudp").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        var limit = transport == "ws" ? max(1, intValue(from: payload["ws_max_size"]) ?? 65535) : 65535
+        let wsLimit = max(1, intValue(from: payload["ws_max_size"]) ?? 65535)
+        // The live overlay always wraps ChannelMux records in a delivery fence;
+        // WebSocket also prepends one APP byte inside its message-size limit.
+        var limit = transport == "ws" ? min(65535, wsLimit - 1) : 65535
+        limit = max(0, limit - ObstacleBridgeDeliveryFenceCodec.headerSize)
         let secureLinkEnabled = boolValue(from: payload["secure_link"]) ?? false
         let secureLinkMode = (stringValue(from: payload["secure_link_mode"]) ?? "off").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if secureLinkEnabled, secureLinkMode != "off" { limit = max(0, limit - 20 - 16) }

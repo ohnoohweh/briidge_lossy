@@ -839,6 +839,7 @@ def _start_shared_tun_bridge_group(
     client_b_ifname: str,
     mtu: int,
     secure_link_args: Optional[list[str]] = None,
+    client_a_additional_own_specs: Optional[list[str]] = None,
 ) -> SharedTunBridgeGroup:
     materialized = overlay_e2e.materialize_case_ports(
         overlay_e2e.CASES["case15_overlay_listener_myudp_two_clients_concurrent_udp_tcp"],
@@ -909,7 +910,11 @@ def _start_shared_tun_bridge_group(
         "--udp-own-port", "0",
     ]
 
-    client_a_args = _with_service_specs(client_template, "--own-servers", [client_a_spec])
+    client_a_args = _with_service_specs(
+        client_template,
+        "--own-servers",
+        [client_a_spec, *(client_a_additional_own_specs or [])],
+    )
     client_a_args += list(secure_link_args or [])
     client_a_args = _with_option_value(client_a_args, "--log-file", str(tmp_path / f"{materialized.name}_bridge_client_a_shared_tun.txt"))
     client_a_args += ["--config", missing_cfg, "--admin-web-port", "0", "--client-restart-if-disconnected", "10"]
@@ -1124,6 +1129,10 @@ def test_overlay_e2e_linux_elevated_tun_helper_native_over_myudp_packet_carry(tm
 def test_overlay_e2e_linux_elevated_tun_helper_swift_over_myudp_packet_carry(tmp_path: Path) -> None:
     """Carry a real packet through Python myUDP and the compiled Swift TUN helper."""
     _require_linux_elevated_runtime()
+    # Build once in the test process; a cold Swift build can outlast the
+    # bridge Admin startup deadline when both peers start concurrently.
+    from obstacle_bridge.bridge_swift_tun_helper import ensure_linux_swift_tun_helper
+    ensure_linux_swift_tun_helper()
     case_tag = "lt315"
     client_ifname = _tun_name(case_tag, "c")
     server_ifname = _tun_name(case_tag, "s")
@@ -1205,6 +1214,8 @@ def test_overlay_e2e_linux_elevated_swift_tun_helper_udp_tcp_webadmin_rekey_traf
     control-only smoke request.
     """
     _require_linux_elevated_runtime()
+    from obstacle_bridge.bridge_swift_tun_helper import ensure_linux_swift_tun_helper
+    ensure_linux_swift_tun_helper()
     case_tag = "lt316"
     client_ifname = _tun_name(case_tag, "c")
     server_ifname = _tun_name(case_tag, "s")
@@ -2296,3 +2307,107 @@ def test_overlay_e2e_linux_elevated_shared_tun_survives_live_securelink_rekey(tm
         assert delivered > 0
     finally:
         group.stop()
+
+
+def test_overlay_e2e_linux_elevated_shared_tun_reopen_keeps_tcp_proxy_alive(tmp_path: Path) -> None:
+    """Python shared-TUN replay must not strand TCP while MyUDP stays authenticated.
+
+    This is the deployed topology in compact form: a Python MyUDP listener
+    owns a shared TUN, a Python client publishes a TCP listener to a server
+    target, and the client initiates SecureLink rekey.  One-way server TUN
+    delivery deliberately leaves the retained OPEN eligible for its five
+    second replay.  The replay and the next peer-scoped packet must use the
+    same counter key; otherwise the TUN receiver drops the packet and the
+    colocated TCP proxy eventually churns into SERVICE_REJECT/NOT_OPEN.
+    """
+    _require_linux_elevated_runtime()
+    case_tag = "lt312"
+    server_ifname = _tun_name(case_tag, "s")
+    client_a_ifname = _tun_name(case_tag, "a")
+    client_b_ifname = _tun_name(case_tag, "b")
+    target_port = overlay_e2e.alloc_admin_port(case_index=3120)
+    tcp_port = overlay_e2e.alloc_admin_port({target_port}, case_index=3121)
+    tcp_service = json.dumps(
+        {
+            "name": "shared-tun-reopen-tcp-proxy",
+            "listen": {"protocol": "tcp", "bind": "127.0.0.1", "port": tcp_port},
+            "target": {"protocol": "tcp", "host": "127.0.0.1", "port": target_port},
+        },
+        separators=(",", ":"),
+    )
+    target = overlay_e2e.BounceBackServer(
+        "shared_tun_reopen_tcp_target", "tcp", "127.0.0.1", target_port,
+        tmp_path / "shared_tun_reopen_tcp_target.log",
+    )
+    target.start()
+    group = None
+    try:
+        group = _start_shared_tun_bridge_group(
+            tmp_path=tmp_path,
+            case_index=312,
+            server_ifname=server_ifname,
+            client_a_ifname=client_a_ifname,
+            client_b_ifname=client_b_ifname,
+            mtu=1400,
+            secure_link_args=["--secure-link", "--secure-link-mode", "psk", "--secure-link-psk", "lab-secret"],
+            client_a_additional_own_specs=[tcp_service],
+        )
+        _wait_interface_with_bridge_logs(server_ifname, server_proc=group.server_proc, client_proc=group.client_a_proc)
+        _wait_interface_with_bridge_logs(client_a_ifname, server_proc=group.server_proc, client_proc=group.client_a_proc)
+        _configure_tun_routes(server_ifname, "192.168.107.1", "192.168.107.2")
+        _configure_tun_routes(client_a_ifname, "192.168.107.2", "192.168.107.1")
+
+        _assert_tun_one_way(
+            source_ip="192.168.107.1",
+            dest_ip="192.168.107.2",
+            payload=b"shared-reopen-prime",
+            port=31201,
+            bind_ifname=server_ifname,
+            peer_ifname=client_a_ifname,
+        )
+        # The listener has outbound TUN traffic but no return traffic, exactly
+        # the condition that causes retained OPEN replay in production.
+        time.sleep(6.0)
+        _assert_tun_one_way(
+            source_ip="192.168.107.1",
+            dest_ip="192.168.107.2",
+            payload=b"shared-reopen-after-retained-open",
+            port=31202,
+            bind_ifname=server_ifname,
+            peer_ifname=client_a_ifname,
+        )
+
+        _assert_overlay_tcp_round_trip(port=tcp_port, payload=b"tcp-before-shared-reopen-rekey")
+        _client_code, peers = overlay_e2e.fetch_json(
+            f"http://127.0.0.1:{group.client_a_proc.admin_port}/api/peers", timeout=1.5,
+        )
+        target_peer_id = next(
+            (
+                str(row.get("id") or "")
+                for row in list(peers.get("peers") or [])
+                if str(row.get("state") or "").lower() != "listening"
+                and str(row.get("transport") or "").lower() == "myudp"
+            ),
+            "",
+        )
+        assert target_peer_id
+        code, body = overlay_e2e.request_json(
+            f"http://127.0.0.1:{group.client_a_proc.admin_port}/api/secure-link/rekey",
+            method="POST",
+            payload={"peer_id": target_peer_id},
+            timeout=2.0,
+        )
+        assert code == 200 and body.get("ok") is True
+        overlay_e2e.wait_peer_secure_link_rekeys_completed(
+            group.client_a_proc.admin_port or 0,
+            minimum_count=1,
+            timeout=15.0,
+            label="shared-TUN TCP client after retained-open rekey",
+            transport="myudp",
+            authenticated=True,
+        )
+        _assert_overlay_tcp_round_trip(port=tcp_port, payload=b"tcp-after-shared-reopen-rekey")
+    finally:
+        if group is not None:
+            group.stop()
+        target.stop()

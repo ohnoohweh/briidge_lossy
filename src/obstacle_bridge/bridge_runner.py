@@ -223,6 +223,7 @@ class Runner:
         self._tun_helper_client: Optional[TunHelperClient] = None
         self._tun_helper_backend: Optional[LinuxTunHelperInMemoryBackend] = None
         self._tun_helper_process: Optional[asyncio.subprocess.Process] = None
+        self._tun_helper_start_lock = asyncio.Lock()
         self._telemetry_collector_process: Optional[asyncio.subprocess.Process] = None
         self._telemetry_collector_last_error: str = ""
         self._telemetry_collector_status_snapshot: dict[str, Any] = {}
@@ -1005,6 +1006,15 @@ class Runner:
                             "capabilities": worker.capabilities}} if worker is not None else {}),
         }
 
+    async def _ensure_tun_helper(self) -> None:
+        async with self._tun_helper_start_lock:
+            if self._tun_helper_client is None:
+                await self._start_tun_helper()
+            for mux in self._muxes:
+                mux._tun_helper_settings = getattr(self.args, "_tun_helper_settings", None)
+                mux._tun_helper_client = self._tun_helper_client
+                mux._tun_helper_backend = self._tun_helper_backend
+
     async def _start_tun_helper(self) -> None:
         settings = self._tun_helper_settings
         if settings.mode != "helper":
@@ -1047,7 +1057,7 @@ class Runner:
             setattr(self.args, "_tun_helper_client", self._tun_helper_client)
             self._tun_helper_last_error = ""
             self._tun_helper_lifecycle_phase = "connected"
-        except Exception as exc:
+        except BaseException as exc:
             self._tun_helper_last_error = f"{type(exc).__name__}:{exc}"
             self._tun_helper_lifecycle_phase = "start_failed"
             with contextlib.suppress(Exception):
@@ -1566,7 +1576,8 @@ class Runner:
         set_runtime_timing_callback(self.record_runtime_duration)
         await self._start_telemetry_client()
         await self._start_telemetry_collector()
-        await self._start_tun_helper()
+        if _configured_local_tun_services(self.args) and not _configured_packetflow_connector_mode(self.args):
+            await self._ensure_tun_helper()
         await self._start_proxy_provider()
 
         # Make the local admin UI available before overlay/session startup can
@@ -1620,6 +1631,8 @@ class Runner:
                 loop,
                 self.args,
             )
+            if self._tun_helper_settings.mode == "helper" and not _configured_packetflow_connector_mode(self.args):
+                mux._ensure_tun_helper = self._ensure_tun_helper
             setattr(mux, "_runner_sync_diag_cb", self.record_sync_activity)
             mux.set_on_connection_rotation_result(
                 lambda result, transport_name=transport_name: self._on_connection_rotation_result(transport_name, result)

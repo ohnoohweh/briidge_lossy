@@ -61,14 +61,20 @@ REQ-RUN-002:
     - tests/unit/test_build_synology_spk.py::test_render_info_contains_required_synology_fields
     - tests/unit/test_build_synology_spk.py::test_build_spk_emits_info_and_payload_archive
     - tests/unit/test_build_synology_spk.py::test_start_stop_status_handles_bridge_restart_exit_codes
+    - tests/unit/test_build_synology_spk.py::test_synology_prestart_requires_a_local_tun_service_for_helper
     - tests/unit/test_build_synology_spk.py::test_privilege_file_keeps_package_default_only
     - tests/unit/test_runner_tun_helper.py::test_launch_tun_helper_process_uses_override_helper_executable
     - tests/unit/test_runner_tun_helper.py::test_tun_helper_socket_ready_timeout_checks_override_helper_executable
 
 REQ-OVL-002:
+  # Large-stream cases use distinct Admin port pairs across serial macOS runs.
   integration_tests:
+    - tests/integration/test_large_tcp_proxy_overlay.py::test_large_stream_over_overlay
+    - tests/integration/test_large_tcp_proxy_overlay.py::test_large_stream_over_swift_overlay
+    - tests/integration/test_large_tcp_proxy_overlay.py::test_large_stream_over_linux_swift_websocket_with_small_message_limit
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_basic
   unit_tests:
+    - ios/tests/test_ios_runtime_config_policy.py::test_runtime_config_peer_exclusions_are_portable_and_dual_stack
     - tests/unit/test_requirements_unit_gaps.py::test_myudp_large_payload_is_chunked_and_backpressured_by_inflight_window
     - tests/unit/test_channel_mux_listener_mode.py::test_channelmux_tcp_inbound_channels_are_scoped_to_authenticated_peer
     - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeWebSocketOverlayRuntimeTests.swift::clientLayerAdapterRequestsAndProjectsObservedPublicEndpoint
@@ -202,6 +208,7 @@ REQ-AUT-001:
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_ws_secure_link_psk_listener_two_clients
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_ws_secure_link_psk_listener_two_clients_peer_traffic_stats_are_scoped
     - tests/integration/test_ios_e2e.py::test_ios_e2e_app_ws_secure_link_probe_authenticates_against_host_peer
+    - tests/integration/test_ios_simulator_overlay_runtime.py::test_simulator_swift_secure_tcp_overlay
     - tests/integration/test_ios_simulator_e2e.py::test_ios_simulator_e2e_app_ws_secure_link_client_authenticates_and_is_visible_via_host_webadmin_api
   unit_tests:
     - tests/unit/test_secure_link_psk.py::test_psk_handshake_and_protected_data_flow_over_wrapped_inner_session
@@ -784,6 +791,9 @@ REQ-PRX-001:
   # The desktop isolation status records proxy ownership as delivered; remaining
   # isolation work is tracked at the other component boundaries.
   integration_tests:
+    - tests/integration/test_large_tcp_proxy_overlay.py::test_large_stream_over_overlay
+    - tests/integration/test_large_tcp_proxy_overlay.py::test_large_stream_over_swift_overlay
+    - tests/integration/test_large_tcp_proxy_overlay.py::test_large_stream_over_linux_swift_websocket_with_small_message_limit
     - ios/tests/test_macos_swift_host_runner.py::test_macos_host_supervises_proxy_worker
     - tests/integration/test_overlay_e2e.py::test_linux_swift_host_supervises_proxy_worker_full_matrix
     - tests/integration/test_proxy_provider_e2e.py::test_proxy_provider_e2e_python_http_https_and_socks5
@@ -1210,6 +1220,15 @@ REQ-LIFE-010:
     - tests/unit/test_tun_helper_client_server.py::test_client_rejects_wrong_session_token
     - tests/unit/test_tun_helper_client_server.py::test_client_reports_connection_closed_after_server_stop
     - tests/unit/test_runner_tun_helper.py::test_runner_starts_tun_helper_and_exposes_status_snapshot
+    - tests/unit/test_runner_tun_helper.py::test_no_local_tun_does_not_wait_for_configured_helper_at_startup
+    - tests/unit/test_runner_tun_helper.py::test_deferred_helper_starts_once_when_tun_is_requested
+    - tests/unit/test_runner_tun_helper.py::test_local_tun_starts_helper_even_when_included_routes_are_suspended
+    - tests/unit/test_channel_mux_listener_mode.py::test_incoming_tun_waits_for_deferred_helper_then_replays_open
+    - tests/unit/test_channel_mux_listener_mode.py::test_deferred_tun_open_buffers_ordered_data_and_fragments
+    - tests/unit/test_channel_mux_listener_mode.py::test_deferred_tun_open_bounds_queued_packets
+    - tests/unit/test_channel_mux_listener_mode.py::test_deferred_tun_open_discards_queued_data_on_close
+    - tests/unit/test_channel_mux_listener_mode.py::test_deferred_tun_open_is_cancelled_on_peer_disconnect
+    - tests/unit/test_channel_mux_listener_mode.py::test_peer_tun_listener_waits_for_deferred_helper
     - tests/unit/test_runner_tun_helper.py::test_tun_helper_snapshot_reports_main_process_identity_for_inline_mode
     - tests/unit/test_runner_tun_helper.py::test_runner_rejects_helper_mode_on_unsupported_platform
     - tests/unit/test_runner_tun_helper.py::test_runner_allows_windows_native_helper_mode_past_platform_gate
@@ -1222,6 +1241,7 @@ REQ-LIFE-010:
     - tests/unit/test_runner_tun_helper.py::test_launch_tun_helper_process_builds_and_launches_swift_protocol_v1_helper
     - tests/unit/test_swift_tun_helper.py::test_identity_matches_only_embedded_commit_dirty_and_diff
     - tests/unit/test_swift_tun_helper.py::test_dirty_checkout_reuses_matching_embedded_identity
+    - tests/unit/test_swift_tun_helper.py::test_elevated_rebuild_uses_private_shared_scratch_and_tmp
     - tests/unit/test_swift_tun_helper.py::test_clean_matching_checkout_reuses_embedded_artifact
     - tests/unit/test_swift_tun_helper.py::test_embedded_identity_is_read_from_binary_protocol
     - tests/unit/test_swift_tun_helper.py::test_darwin_selector_builds_packaged_helper_when_identity_is_stale
@@ -1412,14 +1432,25 @@ REQ-LST-006:
 REQ-MUX-001:
   # SERVICE_REJECT lifecycle violations are covered by the focused Python and
   # Core Swift session tests listed below; issuance is intentionally WARNING-level.
+  # Shared-listener TUN OPEN replay is qualified per authenticated peer so the
+  # reset counter scope matches that peer's subsequent DATA records.
   integration_tests:
+    - tests/integration/test_ios_simulator_overlay_runtime.py::test_simulator_swift_tcp_and_proxy_overlay
+    - tests/integration/test_ios_simulator_overlay_runtime.py::test_simulator_swift_remote_udp_overlay
+    - tests/integration/test_ios_simulator_overlay_runtime.py::test_simulator_swift_proxy_provider_via_remote_service
+    - tests/integration/test_large_tcp_proxy_overlay.py::test_large_stream_over_overlay
+    - tests/integration/test_large_tcp_proxy_overlay.py::test_large_stream_over_swift_overlay
+    - tests/integration/test_large_tcp_proxy_overlay.py::test_large_stream_over_linux_swift_websocket_with_small_message_limit
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_concurrent_tcp_channels
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_linux_native_python_myudp_window_pressure
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_tcp_overlay_shares_throttled_downstream_bandwidth
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_server_restart_closes_tcp_preserves_udp
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_listener_myudp_two_clients_server_restart_reoffers_remote_tcp
+    - tests/integration/test_overlay_e2e.py::test_overlay_e2e_python_myudp_tun_reopen_keeps_peer_data_counter_contiguous
     - tests/integration/test_ios_e2e.py::test_ios_extension_shim_swift_udp_tcp_service_reaches_python_peer_for_ws_and_quic
   unit_tests:
+    - ios/tests/test_m3_native_sources.py::test_simulator_overlay_test_runtime_is_excluded_from_release_build
+    - ios/tests/test_ios_simulator_overlay_test_mode.py::test_controller_reports_stopping_while_native_shutdown_is_pending
     - tests/unit/test_channel_mux_listener_mode.py::test_channelmux_stream_egress_round_robins_one_message_per_source
     - tests/unit/test_channel_mux_listener_mode.py::test_channelmux_inbound_counters_are_independent_per_service_channel
     - tests/unit/test_channel_mux_listener_mode.py::test_channelmux_tun_delay_drop_does_not_consume_the_next_wire_counter
@@ -1685,6 +1716,7 @@ REQ-MUX-010:
   # second maxima are distinct from the current queued-packet level, while
   # capture remains opt-in and bounded by writer backlog, file size, and retention.
   integration_tests:
+    - tests/integration/test_ios_simulator_overlay_runtime.py::test_simulator_swift_tun_packet_overlay
     - tests/integration/test_ios_e2e.py::test_ios_m3_packet_tunnel_poc_provider_config_round_trips_packets
     - tests/integration/test_ios_e2e.py::test_ios_e2e_app_ws_overlay_udp_service_reaches_linux_peer_udp_echo
     - tests/integration/test_ios_e2e.py::test_ios_e2e_app_ws_secure_link_probe_authenticates_against_host_peer

@@ -2296,3 +2296,23 @@ def test_host_runner_service_catalog_stays_on_service_queue() -> None:
     assert "OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_host_runner_service_catalog_stays_on_service_queue" in source
     assert "private func applyRemoteServiceCatalog" in source
     assert "withServiceStateQueue {" in source
+
+
+def test_simulator_overlay_test_runtime_is_excluded_from_release_build():
+    root = Path(__file__).resolve().parents[2]
+    source = (root / 'swift/Sources/ObstacleBridgeiOS/ObstacleBridgeSimulatorOverlayTestRuntime.swift').read_text()
+    assert '#if OB_IPSERVER_SWIFT_PROBE && targetEnvironment(simulator)' in source
+    assert 'PacketTunnelProviderSwiftUDPBridgeProbe' in source
+    assert 'ObstacleBridgeSimulatorPacketQueue' in source
+    assert 'ObstacleBridgeProxyServer' in source
+    assert 'simulatorTestOverlayAdapter' in source
+    shared = (root / 'swift/Sources/ObstacleBridgeAppleShared/ObstacleBridgeAppleOverlayChannelAdapter.swift').read_text()
+    assert 'ObstacleBridgeSecureLinkPskRuntime' in shared
+    assert 'ObstacleBridgePeerAddressProtocolRuntime(clientMode: true)' in shared
+    assert 'deliveryFenceEnabled: true' in shared
+    provider = (root / 'swift/Sources/ObstacleBridgeiOS/PacketTunnelProvider.swift').read_text()
+    assert 'test_simulator_packet_queue_preserves_boundaries_and_reports_overflow' in provider
+    assert 'udpOverlayTransportOwner?.forceTransportDisconnectForProbe()' in provider
+    assert 'overlayLayerTransportAdapter?.secureLinkStatusSnapshot() != nil' in provider
+    assert 'OBSTACLEBRIDGE-CONCURRENCY: serial; test=test_simulator_swift_tun_packet_overlay' in provider
+    assert 'withState { stop() }' in provider

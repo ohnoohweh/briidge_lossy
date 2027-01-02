@@ -194,6 +194,7 @@ def swift_admin_web_component_runner(tmp_path_factory: pytest.TempPathFactory) -
         str(SWIFT_OVERLAY_STACK_PLANNER_SOURCE),
         str(SWIFT_PEER_ADDRESS_POLICY_SOURCE),
         str(SWIFT_PEER_ADDRESS_RESOLVER_SOURCE),
+        str(SWIFT_RUNTIME_CONFIG_POLICY_SOURCE.with_name("ObstacleBridgeOverlayFrameCodec.swift")),
         str(SWIFT_RUNTIME_CONFIG_POLICY_SOURCE),
         str(SWIFT_RUNTIME_METRICS_SOURCE),
         str(SWIFT_PACKET_TUNNEL_ROUTE_POLICY_SOURCE),
