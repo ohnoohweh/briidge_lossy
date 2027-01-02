@@ -35,6 +35,8 @@ def test_large_stream_over_overlay(tmp_path: Path, transport: str, mode: str) ->
 @pytest.mark.parametrize('transport', ['myudp', 'ws'])
 @pytest.mark.parametrize('mode', ['tcp', 'http-connect', 'socks5'])
 def test_large_stream_over_swift_overlay(tmp_path: Path, transport: str, mode: str, runtime_mode: str, request) -> None:
+    if transport == 'ws' and runtime_mode == 'swift-server-python-client':
+        pytest.skip('Swift WebSocket overlay supports peer-client mode only')
     if runtime_mode == 'python-server-linux-native-client':
         if not sys.platform.startswith('linux') or not shutil.which('swift'):
             pytest.skip('Linux Swift runner requires Linux and Swift')

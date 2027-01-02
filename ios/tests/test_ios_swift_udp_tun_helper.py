@@ -44,6 +44,7 @@ def _compile_swift_udp_tun_probe(source_path: Path, binary_path: Path) -> None:
         str(SHARED_NATIVE_DIR / "ObstacleBridgePeerAddressResolver.swift"),
         str(SHARED_NATIVE_DIR / "ObstacleBridgeRuntimeConfig.swift"),
         str(CORE_SWIFT_DIR / "ObstacleBridgePacketTunnelRoutePolicy.swift"),
+        str(CORE_SWIFT_DIR / "ObstacleBridgeOverlayFrameCodec.swift"),
         str(CORE_SWIFT_DIR / "ObstacleBridgeRuntimeConfigPolicy.swift"),
         str(CORE_SWIFT_DIR / "ObstacleBridgeChannelMuxTunRuntime.swift"),
         str(CORE_SWIFT_DIR / "ObstacleBridgeUdpOverlayCodec.swift"),

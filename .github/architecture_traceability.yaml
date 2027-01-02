@@ -36,6 +36,7 @@ ARC-CMP-001:
     - tests/integration/test_large_tcp_proxy_overlay.py::test_large_stream_over_overlay
     - tests/integration/test_large_tcp_proxy_overlay.py::test_large_stream_over_swift_overlay
     - tests/integration/test_large_tcp_proxy_overlay.py::test_large_stream_over_linux_swift_websocket_with_small_message_limit
+    - ios/tests/test_ios_runtime_config_policy.py::test_runtime_config_peer_exclusions_are_portable_and_dual_stack
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_python_peer_linux_swift_secure_link_psk_round_trip
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_linux_swift_address_sanitizer_reports_no_leaks
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_linux_swift_address_sanitizer_webadmin_and_logging_report_no_leaks

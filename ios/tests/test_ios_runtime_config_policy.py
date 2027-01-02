@@ -71,6 +71,8 @@ def test_runtime_config_peer_exclusions_are_portable_and_dual_stack(tmp_path: Pa
                 ])
                 let legacyJSON = try JSONSerialization.data(withJSONObject: legacy, options: [.sortedKeys])
                 let output: [String: Any] = [
+                    "ws_default_budget": ObstacleBridgeRuntimeConfigPolicy.overlaySessionMaxAppPayload(from: ["overlay_transport": "ws"]),
+                    "ws_small_budget": ObstacleBridgeRuntimeConfigPolicy.overlaySessionMaxAppPayload(from: ["overlay_transport": "ws", "ws_max_size": 4096]),
                     "websocket4": websocket.ipv4,
                     "websocket6": websocket.ipv6,
                     "mapped4": mapped.ipv4,
@@ -120,6 +122,7 @@ def test_runtime_config_peer_exclusions_are_portable_and_dual_stack(tmp_path: Pa
             str(CORE / "ObstacleBridgeNativeServiceSpec.swift"),
             str(CORE / "ObstacleBridgeOverlayStackPlanner.swift"),
             str(CORE / "ObstacleBridgePacketTunnelRoutePolicy.swift"),
+            str(CORE / "ObstacleBridgeOverlayFrameCodec.swift"),
             str(CORE / "ObstacleBridgeRuntimeConfigPolicy.swift"),
             str(CORE / "ObstacleBridgeServiceCodec.swift"),
             str(probe),
@@ -132,6 +135,8 @@ def test_runtime_config_peer_exclusions_are_portable_and_dual_stack(tmp_path: Pa
         raise AssertionError(f"swiftc failed:\n{completed.stderr}")
     output = subprocess.run([str(binary)], capture_output=True, text=True, check=True)
     assert json.loads(output.stdout) == {
+        "ws_default_budget": 65520,
+        "ws_small_budget": 4081,
         "websocket4": ["192.0.2.80/32"],
         "websocket6": ["::ffff:192.0.2.80/128", "2001:db8::80/128"],
         "mapped4": ["198.51.100.10/32"],

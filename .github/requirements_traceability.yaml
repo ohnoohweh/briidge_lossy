@@ -73,6 +73,7 @@ REQ-OVL-002:
     - tests/integration/test_large_tcp_proxy_overlay.py::test_large_stream_over_linux_swift_websocket_with_small_message_limit
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_basic
   unit_tests:
+    - ios/tests/test_ios_runtime_config_policy.py::test_runtime_config_peer_exclusions_are_portable_and_dual_stack
     - tests/unit/test_requirements_unit_gaps.py::test_myudp_large_payload_is_chunked_and_backpressured_by_inflight_window
     - tests/unit/test_channel_mux_listener_mode.py::test_channelmux_tcp_inbound_channels_are_scoped_to_authenticated_peer
     - swift/Tests/ObstacleBridgeCoreTests/ObstacleBridgeWebSocketOverlayRuntimeTests.swift::clientLayerAdapterRequestsAndProjectsObservedPublicEndpoint
