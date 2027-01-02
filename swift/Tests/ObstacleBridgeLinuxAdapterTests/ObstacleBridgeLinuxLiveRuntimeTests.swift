@@ -29,6 +29,13 @@ struct ObstacleBridgeLinuxLiveRuntimeTests {
         #expect(plain.channelMuxMaximumApplicationPayload == 65_521)
         #expect(protected.channelMuxMaximumApplicationPayload == 65_485)
         #expect(protectedSmall.channelMuxMaximumApplicationPayload == 160)
+
+        let ws = ObstacleBridgeLinuxRuntimeConfiguration(transport: .ws, host: "127.0.0.1", port: 9)
+        let wsSmall = ObstacleBridgeLinuxRuntimeConfiguration(transport: .ws, host: "127.0.0.1", port: 9, webSocketMaxSize: 4096)
+        let wsProtected = ObstacleBridgeLinuxRuntimeConfiguration(transport: .ws, host: "127.0.0.1", port: 9, webSocketMaxSize: 4096, secureLinkPSK: Data("psk".utf8))
+        #expect(ws.channelMuxMaximumApplicationPayload == 65_520)
+        #expect(wsSmall.channelMuxMaximumApplicationPayload == 4_081)
+        #expect(wsProtected.channelMuxMaximumApplicationPayload == 4_045)
     }
 
     @Test func nativeRuntimeOwnsEitherProxyWorkerAndReportsLoss() throws {

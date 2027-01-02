@@ -316,13 +316,12 @@ public struct ObstacleBridgeLinuxRuntimeConfiguration: Equatable, Sendable {
         self.channelMuxLogLevel = channelMuxLogLevel
         self.compressionPolicy = compressionPolicy
         // ChannelMux's limit applies before the configured outer layers.
-        // The delivery fence is always present for configured live sessions;
-        // SecureLink optionally follows it. Reserve both encapsulations so a
-        // legal maximum-size ChannelMux frame never becomes an invalid myUDP
-        // application record downstream.
+        // DeliveryFence and optional SecureLink wrap the ChannelMux record.
+        // WebSocket adds an APP marker inside its configured message limit.
         let deliveryFenceOverhead = ObstacleBridgeDeliveryFenceCodec.headerSize
         let secureLinkOverhead = secureLinkPSK?.isEmpty == false ? 20 + 16 : 0
-        self.channelMuxMaximumApplicationPayload = max(32, min(channelMuxMaximumApplicationPayload, 65_535 - deliveryFenceOverhead - secureLinkOverhead))
+        let transportBudget = transport == .ws ? min(65_535, max(1, webSocketMaxSize) - 1) : 65_535
+        self.channelMuxMaximumApplicationPayload = max(32, min(channelMuxMaximumApplicationPayload, transportBudget - deliveryFenceOverhead - secureLinkOverhead))
         self.listenerRemoteServicePublicationEnabled = listenerRemoteServicePublicationEnabled
         self.ownServices = ownServices
         self.remoteServices = remoteServices

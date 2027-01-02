@@ -289,6 +289,39 @@ jobs:
         # routine PR validation covers the Linux Swift product boundary.
         run: pytest -vv --timeout=90 -n 4 tests/integration/test_overlay_e2e.py -m "not windows_only" -k "linux_swift"
 
+  bridge-py-large-stream-interop:
+    name: "Integration Gate (large Swift streams: ${{ matrix.os }})"
+    timeout-minutes: 25
+    needs: detect-bridge-change
+    if: needs.detect-bridge-change.outputs.changed == 'true' || needs.detect-bridge-change.outputs.swift_changed == 'true'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Install test dependencies
+        run: pip install -e .[test]
+      - name: Build Linux Swift runner
+        if: runner.os == 'Linux'
+        run: ./scripts/build_linux_app.sh
+      - name: Build macOS Swift host runner
+        if: runner.os == 'macOS'
+        env:
+          OBSTACLEBRIDGE_MACOS_HOST_RUNNER_ONLY: "1"
+        run: ./ios/scripts/build_macos_app.sh
+      - name: Exercise large TCP and proxy streams
+        env:
+          PYTHONPATH: .:src:ios/src
+          OBSTACLEBRIDGE_REUSE_MACOS_BUILD: "1"
+        run: |
+          pytest -vv tests/integration/test_large_tcp_proxy_overlay.py::test_large_stream_over_swift_overlay \
+            tests/integration/test_large_tcp_proxy_overlay.py::test_large_stream_over_linux_swift_websocket_with_small_message_limit
+
   bridge-py-linux-swift-leak-sanitizer:
     name: Integration Gate (Linux Swift LeakSanitizer)
     # This product build has a separate time budget so AddressSanitizer does

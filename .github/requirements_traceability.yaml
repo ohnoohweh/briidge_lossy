@@ -70,6 +70,7 @@ REQ-OVL-002:
   integration_tests:
     - tests/integration/test_large_tcp_proxy_overlay.py::test_large_stream_over_overlay
     - tests/integration/test_large_tcp_proxy_overlay.py::test_large_stream_over_swift_overlay
+    - tests/integration/test_large_tcp_proxy_overlay.py::test_large_stream_over_linux_swift_websocket_with_small_message_limit
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_basic
   unit_tests:
     - tests/unit/test_requirements_unit_gaps.py::test_myudp_large_payload_is_chunked_and_backpressured_by_inflight_window
@@ -790,6 +791,7 @@ REQ-PRX-001:
   integration_tests:
     - tests/integration/test_large_tcp_proxy_overlay.py::test_large_stream_over_overlay
     - tests/integration/test_large_tcp_proxy_overlay.py::test_large_stream_over_swift_overlay
+    - tests/integration/test_large_tcp_proxy_overlay.py::test_large_stream_over_linux_swift_websocket_with_small_message_limit
     - ios/tests/test_macos_swift_host_runner.py::test_macos_host_supervises_proxy_worker
     - tests/integration/test_overlay_e2e.py::test_linux_swift_host_supervises_proxy_worker_full_matrix
     - tests/integration/test_proxy_provider_e2e.py::test_proxy_provider_e2e_python_http_https_and_socks5
@@ -1432,6 +1434,7 @@ REQ-MUX-001:
     - tests/integration/test_ios_simulator_overlay_runtime.py::test_simulator_swift_proxy_provider_via_remote_service
     - tests/integration/test_large_tcp_proxy_overlay.py::test_large_stream_over_overlay
     - tests/integration/test_large_tcp_proxy_overlay.py::test_large_stream_over_swift_overlay
+    - tests/integration/test_large_tcp_proxy_overlay.py::test_large_stream_over_linux_swift_websocket_with_small_message_limit
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_concurrent_tcp_channels
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_linux_native_python_myudp_window_pressure
     - tests/integration/test_overlay_e2e.py::test_overlay_e2e_tcp_overlay_shares_throttled_downstream_bandwidth

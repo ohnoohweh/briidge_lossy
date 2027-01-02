@@ -2778,6 +2778,7 @@ def _runtime_config_from_bridge_args(
         '--ws-peer': ('ws_peer', str),
         '--ws-peer-port': ('ws_peer_port', int),
         '--ws-own-port': ('ws_own_port', int),
+        '--ws-max-size': ('ws_max_size', int),
             '--ws-reconnect-grace': ('ws_reconnect_grace', float),
         '--quic-bind': ('quic_bind', str),
         '--quic-peer': ('quic_peer', str),
@@ -2920,7 +2921,7 @@ def _linux_native_runtime_config(
         f'{session_prefix}_own_port',
     )
     session = {key: flat[key] for key in session_keys if key in flat}
-    for key in ('ws_path', 'ws_payload_mode', 'ws_tls', 'ws_proxy_mode', 'quic_alpn', 'quic_insecure'):
+    for key in ('ws_path', 'ws_payload_mode', 'ws_max_size', 'ws_tls', 'ws_proxy_mode', 'quic_alpn', 'quic_insecure'):
         if key in flat:
             session[key] = flat[key]
     secure = {

@@ -44,9 +44,21 @@ def test_large_stream_over_swift_overlay(tmp_path: Path, transport: str, mode: s
     asyncio.run(_large_stream_over_overlay(tmp_path, transport, mode, runtime_mode, executable))
 
 
+@pytest.mark.integration
+@pytest.mark.slow
+@pytest.mark.timeout(240)
+def test_large_stream_over_linux_swift_websocket_with_small_message_limit(tmp_path: Path) -> None:
+    if not sys.platform.startswith('linux') or not shutil.which('swift'):
+        pytest.skip('Linux Swift runner requires Linux and Swift')
+    asyncio.run(_large_stream_over_overlay(
+        tmp_path, 'ws', 'tcp', 'python-server-linux-native-client', ws_max_size=4096,
+    ))
+
+
 async def _large_stream_over_overlay(
     tmp_path: Path, transport: str, mode: str,
     runtime_mode: str = 'python-python', native_proxy_executable: str | None = None,
+    ws_max_size: int | None = None,
 ) -> None:
     base = overlay.CASES['case13_overlay_ws_ipv4_single_peer_concurrent_tcp_channels']
     def quiet_transport_logs(args: list[str]) -> list[str]:
@@ -58,6 +70,10 @@ async def _large_stream_over_overlay(
     base = replace(base,
         bridge_server_args=quiet_transport_logs(base.bridge_server_args),
         bridge_client_args=quiet_transport_logs(base.bridge_client_args))
+    if ws_max_size is not None:
+        base = replace(base,
+            bridge_server_args=overlay._append_args(base.bridge_server_args, ['--ws-max-size', str(ws_max_size)]),
+            bridge_client_args=overlay._append_args(base.bridge_client_args, ['--ws-max-size', str(ws_max_size)]))
     if transport == 'myudp':
         base = replace(base,
             bridge_server_args=overlay._append_args(base.bridge_server_args, [

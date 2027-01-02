@@ -3,6 +3,13 @@ import Testing
 @testable import ObstacleBridgeCore
 
 struct ObstacleBridgeRuntimeConfigPolicyTests {
+    @Test func streamBudgetReservesWebSocketAndOuterLayerOverhead() {
+        #expect(ObstacleBridgeRuntimeConfigPolicy.overlaySessionMaxAppPayload(from: ["overlay_transport": "myudp"]) == 65_521)
+        #expect(ObstacleBridgeRuntimeConfigPolicy.overlaySessionMaxAppPayload(from: ["overlay_transport": "ws"]) == 65_520)
+        #expect(ObstacleBridgeRuntimeConfigPolicy.overlaySessionMaxAppPayload(from: ["overlay_transport": "ws", "ws_max_size": 4096]) == 4_081)
+        #expect(ObstacleBridgeRuntimeConfigPolicy.overlaySessionMaxAppPayload(from: ["overlay_transport": "ws", "ws_max_size": 4096, "secure_link": true, "secure_link_mode": "psk"]) == 4_045)
+    }
+
     @Test func keepsWebSocketPeerAndNativeWorkerPathOptional() throws {
         let schema = ObstacleBridgeRuntimeConfigPort.schemaSnapshot()
         let ws = try #require(schema["ws_session"] as? [[String: Any]])
