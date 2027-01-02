@@ -116,6 +116,8 @@ Representative anchors for those areas:
   - [tests/integration/test_linux_elevated.py](../tests/integration/test_linux_elevated.py)
   - [ios/tests/test_macos_swift_host_runner.py](../ios/tests/test_macos_swift_host_runner.py)
 - current shared-TUN coverage also pins the server-side virtual-peer probe path so internally generated ICMP verification traffic is routed through the shared-TUN dispatcher, bound to explicit local-virtual ownership, and consumed locally on reply instead of surfacing as unknown-destination traffic
+- deferred incoming TUN helper coverage checks that DATA and fragments arriving after OPEN remain ordered and bounded until helper startup completes, and are discarded on close or disconnect; elevated Linux cases exercise the resulting TUN, route, and firewall lifecycle
+- elevated Swift helper builds use a root-specific SwiftPM scratch and temporary directory, avoiding collisions with a user-owned protected temporary lock; the real-TUN cases prepare the matching helper before starting peers
 - the Linux elevated launcher runs its shared-TUN live-PSK-rekey regression through the workspace virtualenv after its authorized direct-script elevation; the regression proves post-rekey client-to-client packet carriage on real TUN interfaces
 - the Swift component and iOS packet-flow probes admit TUN OPEN, OPEN chunks,
   DATA, fragments, and CLOSE through the portable session counter sequence;

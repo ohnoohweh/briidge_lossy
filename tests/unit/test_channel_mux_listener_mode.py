@@ -2494,6 +2494,56 @@ class ChannelMuxRemoteCatalogTests(unittest.IsolatedAsyncioTestCase):
         open_device.assert_called_once()
         self.assertIs(self.mux._tun_by_peer_chan[(77, 1)], device)
 
+    async def test_deferred_tun_open_buffers_ordered_data_and_fragments(self):
+        spec = ChannelMux.ServiceSpec(5, 'tun', 'obtun0', 1500, 'tun', 'obtun1', 1500)
+        ready = asyncio.Event()
+        async def ensure_helper():
+            await ready.wait()
+            self.mux._tun_helper_client = object()
+        self.mux._ensure_tun_helper = AsyncMock(side_effect=ensure_helper)
+        device = ChannelMux.TunDevice(fd=44, ifname='obtun1', mtu=1500)
+        delivered = []
+        with patch.object(self.mux, '_open_tun_device', return_value=device), \
+             patch.object(self.mux, '_register_tun_reader'), \
+             patch.object(self.mux, '_schedule_service_hook'), \
+             patch.object(self.mux, '_rx_tun_data', side_effect=lambda chan, data, **kw: delivered.append(('data', data, kw['peer_id']))), \
+             patch.object(self.mux, '_rx_tun_fragment', side_effect=lambda chan, data, **kw: delivered.append(('fragment', data, kw['peer_id']))), \
+             patch.object(self.mux, '_send_service_reject') as reject:
+            self.mux._rx_tun_open(1, self.mux._build_open_v4(spec), peer_id=77)
+            self.mux._rx_tun(1, ChannelMux.MType.DATA, b'first', peer_id=77)
+            self.mux._rx_tun(1, ChannelMux.MType.DATA_FRAG, b'fragment', peer_id=77)
+            self.assertEqual(delivered, [])
+            reject.assert_not_called()
+            ready.set()
+            await asyncio.gather(*list(self.mux._pending_tun_helper_opens.values()))
+        self.assertEqual(delivered, [('data', b'first', 77), ('fragment', b'fragment', 77)])
+        self.assertFalse(self.mux._pending_tun_helper_data)
+
+    async def test_deferred_tun_open_bounds_queued_packets(self):
+        spec = ChannelMux.ServiceSpec(5, 'tun', 'obtun0', 1500, 'tun', 'obtun1', 1500)
+        self.mux._ensure_tun_helper = AsyncMock(side_effect=asyncio.Event().wait)
+        self.mux._rx_tun_open(1, self.mux._build_open_v4(spec), peer_id=77)
+        pending = list(self.mux._pending_tun_helper_opens.values())
+        with patch.object(self.mux, '_send_service_reject') as reject:
+            for _ in range(257):
+                self.mux._rx_tun(1, ChannelMux.MType.DATA, b'x', peer_id=77)
+            reject.assert_not_called()
+        self.assertEqual(len(self.mux._pending_tun_helper_data[(77, 1)]), 256)
+        self.mux._rx_tun_close(1, peer_id=77)
+        await asyncio.gather(*pending, return_exceptions=True)
+        self.assertFalse(self.mux._pending_tun_helper_data)
+
+    async def test_deferred_tun_open_discards_queued_data_on_close(self):
+        spec = ChannelMux.ServiceSpec(5, 'tun', 'obtun0', 1500, 'tun', 'obtun1', 1500)
+        self.mux._ensure_tun_helper = AsyncMock(side_effect=asyncio.Event().wait)
+        self.mux._rx_tun_open(1, self.mux._build_open_v4(spec), peer_id=77)
+        pending = list(self.mux._pending_tun_helper_opens.values())
+        self.mux._rx_tun(1, ChannelMux.MType.DATA, b'data', peer_id=77)
+        self.mux._rx_tun_close(1, peer_id=77)
+        await asyncio.gather(*pending, return_exceptions=True)
+        self.assertFalse(self.mux._pending_tun_helper_data)
+        self.assertFalse(self.mux._pending_tun_helper_opens)
+
     async def test_deferred_tun_open_is_cancelled_on_peer_disconnect(self):
         spec = ChannelMux.ServiceSpec(5, 'tun', 'obtun0', 1500, 'tun', 'obtun1', 1500)
         self.mux._ensure_tun_helper = AsyncMock(side_effect=asyncio.Event().wait)

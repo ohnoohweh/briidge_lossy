@@ -523,6 +523,13 @@ Current lifecycle implementation note:
 - `REQ-LST-006`: Listener-side peer reporting shall distinguish passive listening state from active connected peers, keep the passive listener row zeroed, and expose live per-peer connection metrics such as RTT on the active accepted peer rows. An accepted WebSocket peer that never establishes RTT liveness, or that loses it after becoming live, shall be closed and removed from those active rows. Peer-scoped traffic totals shall remain attributable to the owning peer after individual UDP/TCP/TUN mux channels close, so short-lived service channels do not disappear from the peer-level accounting immediately after teardown.
 - `REQ-LST-007`: Listener behavior shall remain peer-independent: auxiliary listener activity on a shared endpoint, including non-upgrade HTTP handling on a WebSocket listener, repeated plain HTTP requests on the same TCP connection before any later upgrade, per-peer handshake/failure handling, RTT-liveness failure handling, and disconnect cleanup, shall stay scoped to the originating request or peer and shall not degrade healthy traffic forwarding, published-service reachability, or authenticated session state that belongs to another peer, including a healthy peer that is using a different active transport on the same listener process.
 
+Incoming TUN DATA and fragments following an admitted OPEN shall be held in a
+bounded peer/channel queue while an on-demand helper starts, then dispatched in
+order once the OPEN is bound. Closing or disconnecting that channel shall
+cancel its pending work and discard its queued packets. An elevated Linux
+Swift helper rebuild shall use a root-specific SwiftPM scratch and temporary
+directory so another user's protected temporary lock cannot prevent startup.
+
 ## Mixed traffic and channel requirements
 
 The iOS simulator test build exercises the Swift packet-tunnel overlay bridge and PSK SecureLink with a Python host peer and simulated packet-flow boundaries. Both protected and unprotected test sessions use the shared overlay adapter and wait for application readiness, and stop the test bridge on its owner queue; system VPN and TUN behavior remain physical-device requirements.

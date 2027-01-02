@@ -708,6 +708,8 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
         self._tun_helper_backend = None
         self._ensure_tun_helper = None
         self._pending_tun_helper_opens: dict[tuple[int, int], asyncio.Task] = {}
+        # Frames following an admitted OPEN may arrive while its helper starts.
+        self._pending_tun_helper_data: dict[tuple[int, int], deque[tuple[ChannelMux.MType, bytes]]] = {}
         self._tun_helper_open_tasks: dict[int, asyncio.Task] = {}
         # One helper owns one host interface.  Several control-plane paths can
         # concurrently represent that interface, but they must not retry a
@@ -2359,6 +2361,7 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
         for key, task in list(self._pending_tun_helper_opens.items()):
             if key[0] == int(peer_key) and task is not asyncio.current_task():
                 self._pending_tun_helper_opens.pop(key, None)
+                self._pending_tun_helper_data.pop(key, None)
                 task.cancel()
         self._mux_rx_counters = {
             key: counter
@@ -2437,6 +2440,7 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
         if pending:
             await asyncio.gather(*pending, return_exceptions=True)
         self._pending_tun_helper_opens.clear()
+        self._pending_tun_helper_data.clear()
         self._clear_egress_data_queues()
         for t in (self._ensure_task, self._sweeper_task, self._transport_delay_rotation_task):
             if t:
@@ -6499,6 +6503,19 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
     def _rx_tun(self, chan: int, mtype: ChannelMux.MType, data: bytes, peer_id: Optional[int] = None) -> None:
         if bool(getattr(getattr(self, "args", None), "_peer_worker_forbid_tun", False)):
             return
+        key = (int(peer_id or 0), int(chan))
+        if mtype in (ChannelMux.MType.DATA, ChannelMux.MType.DATA_FRAG) and key in self._pending_tun_helper_opens:
+            pending = self._pending_tun_helper_data.setdefault(key, deque())
+            # Bound memory while a helper is starting; excess packets are
+            # dropped, not misreported as DATA before OPEN.
+            total_frames = sum(len(frames) for frames in self._pending_tun_helper_data.values())
+            total_bytes = sum(len(frame) for frames in self._pending_tun_helper_data.values() for _, frame in frames)
+            if (len(pending) < 256 and sum(len(frame) for _, frame in pending) + len(data) <= 1_048_576
+                    and total_frames < 1024 and total_bytes + len(data) <= 4_194_304):
+                pending.append((mtype, bytes(data)))
+            else:
+                self.log.warning("[TUN/HELPER] pending OPEN packet buffer full peer=%s chan=%s", key[0], chan)
+            return
         if mtype == ChannelMux.MType.OPEN:
             self._rx_tun_open(chan, data, peer_id=peer_id)
         elif mtype == ChannelMux.MType.OPEN_CHUNK:
@@ -6532,11 +6549,16 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
                     try:
                         await self._ensure_tun_helper()
                         self._rx_tun_open(chan, payload, peer_id=peer_id)
+                        if self._pending_tun_helper_opens.get(key) is asyncio.current_task():
+                            self._pending_tun_helper_opens.pop(key, None)
+                            for pending_type, pending_data in self._pending_tun_helper_data.pop(key, ()):
+                                self._rx_tun(chan, pending_type, pending_data, peer_id=peer_id)
                     except Exception as exc:
                         self.log.warning("[TUN/HELPER] unable to start helper for incoming TUN: %r", exc)
                     finally:
                         if self._pending_tun_helper_opens.get(key) is asyncio.current_task():
                             self._pending_tun_helper_opens.pop(key, None)
+                            self._pending_tun_helper_data.pop(key, None)
                 self._pending_tun_helper_opens[key] = self.loop.create_task(start_and_replay())
             return
         (
@@ -6817,7 +6839,9 @@ class ChannelMux(ChannelMuxVirtualPeerMixin, ChannelMuxSharedTunMixin):
         self._rx_tun_data(chan, bytes(assembled), peer_id=peer_id)
 
     def _rx_tun_close(self, chan: int, *, peer_id: Optional[int] = None) -> None:
-        pending = self._pending_tun_helper_opens.pop((int(peer_id or 0), int(chan)), None)
+        key = (int(peer_id or 0), int(chan))
+        pending = self._pending_tun_helper_opens.pop(key, None)
+        self._pending_tun_helper_data.pop(key, None)
         if pending is not None:
             pending.cancel()
         self._remember_closed_mux_channel(chan, ChannelMux.Proto.TUN, peer_id=peer_id)

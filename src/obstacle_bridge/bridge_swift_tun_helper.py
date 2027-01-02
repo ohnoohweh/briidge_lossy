@@ -97,8 +97,20 @@ def ensure_linux_swift_tun_helper() -> str:
     artifact = _artifact_path(root)
     if not _identity_matches(_embedded_build_identity(artifact), expected):
         script = root / "scripts" / "build_linux_app.sh"
+        build_env = os.environ.copy()
+        if os.geteuid() == 0:
+            # SwiftPM places its scratch lock in TMPDIR.  A user-owned lock in
+            # /tmp cannot be opened by root on systems with protected_regular.
+            # Use a root-specific scratch and its private temporary directory,
+            # so concurrent elevated builds still share the same SwiftPM lock
+            # without racing an unprivileged build in the default scratch.
+            scratch = pathlib.Path(build_env.get("OBSTACLEBRIDGE_LINUX_SCRATCH_DIR") or root / "build/linux/.swift-build-root")
+            temporary = scratch / ".tmp"
+            temporary.mkdir(parents=True, exist_ok=True, mode=0o700)
+            build_env["OBSTACLEBRIDGE_LINUX_SCRATCH_DIR"] = str(scratch)
+            build_env["TMPDIR"] = str(temporary)
         try:
-            subprocess.run([str(script)], cwd=root, check=True, stdin=subprocess.DEVNULL)
+            subprocess.run([str(script)], cwd=root, check=True, stdin=subprocess.DEVNULL, env=build_env)
         except (OSError, subprocess.CalledProcessError) as error:
             raise RuntimeError("failed to build the Linux Swift TUN helper") from error
         if not _identity_matches(_embedded_build_identity(artifact), expected):
