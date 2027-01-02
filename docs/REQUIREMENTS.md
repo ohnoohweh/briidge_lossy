@@ -120,6 +120,7 @@ ChannelMux send budgets shall account for delivery-fence, optional SecureLink,
 and WebSocket APP framing within the configured WebSocket message limit.
 Portable Swift configuration probes compile the runtime delivery-fence codec.
 Swift WebSocket supports peer-client mode; its listener-side matrix is not applicable.
+The mixed-runtime stream matrix uses distinct Admin port pairs for successive cases.
 
 Implementation note: a native TCP service read may be 65,535 bytes, while its
 ChannelMux envelope occupies eight further wire bytes. The shared Swift TCP

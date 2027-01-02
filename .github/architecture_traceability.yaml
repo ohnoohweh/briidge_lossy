@@ -30,6 +30,7 @@ ARC-CMP-001:
   # portable plan comparisons deliberately omit per-process token material;
   # foreground stop withdraws service-socket ownership deterministically.
   # Receive-idle coverage keeps a delayed UDP port-unreachable retryable, and
+  # Serial large-stream cases reserve distinct adjacent Admin port pairs.
   # source-migration recovery requires the replacement listener child to own
   # the post-recovery ChannelMux service rather than only SecureLink state.
   integration_tests:

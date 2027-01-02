@@ -83,10 +83,14 @@ async def _large_stream_over_overlay(
             bridge_client_args=overlay._append_args(base.bridge_client_args, [
                 '--overlay-transport', 'myudp', '--udp-bind', '0.0.0.0', '--udp-own-port', '0',
                 '--udp-peer', '127.0.0.1', '--udp-peer-port', '54341']))
-    case_index = 1140 + (transport == 'ws') * 3 + ['tcp', 'http-connect', 'socks5'].index(mode) + {
+    # Each case consumes adjacent server/client Admin ports. Leave space
+    # between cases so a previous socket in TIME_WAIT cannot block the next
+    # Swift Admin listener on macOS, where all cases share 127.0.0.1.
+    case_slot = (transport == 'ws') * 3 + ['tcp', 'http-connect', 'socks5'].index(mode) + {
         'python-python': 0, 'python-server-linux-native-client': 6,
         'python-server-swift-client': 12, 'swift-server-python-client': 18,
     }[runtime_mode]
+    case_index = 1140 + 4 * case_slot + (128 if ws_max_size is not None else 0)
     case = overlay.materialize_case_ports(replace(base, name=f'large_{transport}_{mode}'), case_index)
     if native_proxy_executable:
         # The native worker deliberately accepts only the canonical loopback bind.

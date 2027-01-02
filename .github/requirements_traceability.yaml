@@ -67,6 +67,7 @@ REQ-RUN-002:
     - tests/unit/test_runner_tun_helper.py::test_tun_helper_socket_ready_timeout_checks_override_helper_executable
 
 REQ-OVL-002:
+  # Large-stream cases use distinct Admin port pairs across serial macOS runs.
   integration_tests:
     - tests/integration/test_large_tcp_proxy_overlay.py::test_large_stream_over_overlay
     - tests/integration/test_large_tcp_proxy_overlay.py::test_large_stream_over_swift_overlay
